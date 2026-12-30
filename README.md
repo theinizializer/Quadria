@@ -2,11 +2,11 @@
 
 **Chat, voice and desktop tools for Linux and Windows x64.** Quadria 10.10 can run a conversation through a local Ollama model or a provider you choose. Ask it to find a file, explain a project or prepare a change, then review the proposed action in the Guardian.
 
-[Watch the 21-second demo](https://github.com/theinizializer/Jarvis/raw/refs/heads/main/docs/media/quadria.mp4) · [Installation](INSTALLATION.md) · [Voice and privacy](INSTALLATION.md#voice-and-privacy) · [Previous Jarvis desktop](https://github.com/theinizializer/Jarvis/tree/jarvis-v10)
+[Download the 21-second MP4](https://github.com/theinizializer/Jarvis/raw/refs/heads/main/docs/media/quadria.mp4) · [Installation](INSTALLATION.md) · [Voice and privacy](INSTALLATION.md#voice-and-privacy) · [Previous Jarvis desktop](https://github.com/theinizializer/Jarvis/tree/jarvis-v10)
 
-[![Quadria home screen with the conversation archive, message field and shortcuts to Model, Tools and Guardian](docs/media/home.png)](docs/media/quadria.mp4)
+[![Animated tour of the Quadria chat, voice standby and appearance controls](docs/media/preview.webp)](docs/media/home.png)
 
-The [demo recording](docs/media/quadria.mp4) shows a sample conversation, the transition from listening to standby and back, and a theme change. It uses a temporary account, scripted messages and a simulated microphone level. The video has no audio.
+The [silent demo](docs/media/quadria.mp4) moves from a sample chat to voice mode, standby and theme selection. It uses a temporary account, scripted messages and a simulated microphone level. [View the full-size home screen](docs/media/home.png).
 
 ## Quick start
 
