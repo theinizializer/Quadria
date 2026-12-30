@@ -8,7 +8,7 @@ EXCLUDED = {'venv', '.runtime', '.install-source', 'backups', '__pycache__', 'gr
 
 def audit_project(root):
     root = Path(root)
-    sources = {str(p.relative_to(root)): p for p in root.rglob('*.py')
+    sources = {p.relative_to(root).as_posix(): p for p in root.rglob('*.py')
                if not EXCLUDED.intersection(p.relative_to(root).parts)}
     modules = {name[:-3].replace('/', '.'): name for name in sources}
     edges, errors, hashes = {}, {}, {}

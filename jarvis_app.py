@@ -1,4 +1,4 @@
-"""Native JARVIS window; Tk is loaded only for desktop mode."""
+"""Native Quadria window; Tk is loaded only for desktop mode."""
 from __future__ import annotations
 import colorsys
 import json
@@ -11,11 +11,18 @@ import queue
 import threading
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
+from tkinter import font as tkfont
 from pathlib import Path
-from app_config import RESPONSE_TONES, SERVICE_FIELDS
-from jarvis_hud import AMBER, BG, CYAN as ACCENT, HUD_THEMES, HudCore, LINE, MUTED, mix
+from app_config import RESPONSE_TONES, SERVICE_FIELDS, inactivity_timeout, WINDOWS
+from commands_module import ApprovalRequest
+from jarvis_hud import AMBER, CYAN as ACCENT, mix
+from quadria_theme import colors_for, theme_for
+from chat_view import ChatCanvas, WheelScroll
+from ui_language import Interface, LANGUAGES
+from ambient_ui import (AmbientCore, BG, PANEL, SURFACE, INK, MUTED, LINE, FONT, ICE,
+                        brand_mark, icon, plate)
 
-PANEL, INK, WHITE = '#0B1624', '#ECF1F7', '#0D1927'
+HUD_PAGES = {'modello': 'Servizi', 'strumenti': 'Comandi', 'guardiano': 'Sicurezza'}
 
 class ChatInput(tk.Text):
     """Multiline composer retaining the small Entry interface used by the UI."""
@@ -90,15 +97,23 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
     def __init__(self, jarvis):
         self.jarvis = jarvis
         self.bg, self.panel, self.surface = self._background_palette()
+        if len({self.bg, self.panel, self.surface}) < 3:
+            # Identify the role of each classic Tk widget before applying a
+            # saved palette with matching colours in _apply_hud_theme.
+            self.bg, self.panel, self.surface = BG, PANEL, SURFACE
         self.root = tk.Tk(className='jarvis')
-        self.root.title(f'JARVIS {jarvis.version} — Assistente personale')
-        self.root.geometry('1240x820')
+        self.tr = self.root.ui = Interface(self.root, self.jarvis._cfg.get('ui_language'))
+        self.root.title(f'Quadria {jarvis.version}' + self.tr(' — Assistente personale'))
+        width = min(1240, self.root.winfo_screenwidth() - 36) if WINDOWS else 1240
+        height = min(820, self.root.winfo_screenheight() - 100) if WINDOWS else 820
+        self.root.geometry(f'{width}x{height}')
         self.root.minsize(850, 620)
         self.root.configure(bg=self.bg)
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.root.bind('<Control-s>', lambda _: self.show('Servizi'))
         self.root.bind('<Control-l>', lambda _: self.show('Conversazione'))
         self.root.bind('<Control-n>', lambda _: self._new_chat())
+        self.root.bind('<Control-Shift-L>', lambda _: self._suspend_text_session(manual=True))
         self.root.bind('<Escape>', self._close_settings)
         self.root.bind('<MouseWheel>', self._scroll_settings)
         self.root.bind('<Button-4>', self._scroll_settings)
@@ -109,6 +124,9 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         self._pending_work = 0
         self._view_chat_id=None
         self.page = ''
+        self._settings_pages = {}
+        self._settings_canvas = None
+        self._last_settings_page = 'Servizi'
         self._hud_error_until = 0
         self._login_failures = 0
         self._login_retry_at = 0
@@ -117,6 +135,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         self._layout()
         self._init_voice_ui()
         self._init_session_idle()
+        self.tr.apply(self.root)
         self._apply_hud_theme()
         self.root.report_callback_exception = self._callback_error
         threading.Thread(target=self._worker, daemon=True, name='jarvis-worker').start()
@@ -124,6 +143,8 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             self.show_login()
         else:
             self.show('Conversazione')
+            if WINDOWS and not jarvis.settings.path.exists():
+                self.status.set('Per iniziare scrivi “info pc”. Per la chat IA scegli un modello in Impostazioni → Modelli e servizi.')
         self._refresh_chats()
         self.root.after(80, self._poll)
         self.root.after(40, self._animate_hud)
@@ -131,13 +152,13 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
     def _style(self):
         style = ttk.Style(self.root)
         style.theme_use('clam')
-        style.configure('.', font=('Noto Sans', 11), background=self.bg, foreground=INK)
+        style.configure('.', font=(FONT, -15), background=self.bg, foreground=INK)
         style.configure('TFrame', background=self.bg)
         style.configure('Card.TFrame', background=self.panel)
         style.configure('TLabel', background=self.bg, foreground=INK)
         style.configure('Card.TLabel', background=self.panel, foreground=INK)
-        style.configure('Title.TLabel', font=('Noto Sans', 22, 'bold'), foreground=INK)
-        style.configure('Hint.TLabel', foreground=MUTED, font=('Noto Sans', 10))
+        style.configure('Title.TLabel', font=(FONT, 22, 'bold'), foreground=INK)
+        style.configure('Hint.TLabel', foreground=MUTED, font=(FONT, 10))
         style.configure('TButton', padding=(16, 10), background=self.bg, foreground=INK,
                         borderwidth=0, relief='flat', focusthickness=1, focuscolor=ACCENT)
         style.map('TButton', foreground=[('disabled', MUTED)],
@@ -145,10 +166,23 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         style.configure('Settings.TButton', anchor='w', padding=(8, 5), background=self.panel)
         style.map('Settings.TButton', foreground=[('selected', INK), ('!selected', MUTED)],
                   background=[('disabled', self.panel), ('!disabled', self.panel)])
-        style.configure('Archive.TButton', padding=(6, 7), font=('Noto Sans', 9))
-        style.configure('Compact.TButton',padding=(10,8))
+        style.configure('Archive.TButton', padding=(6, 7), font=(FONT, 9))
+        style.configure('Compact.TButton',padding=(12,8),width=0)
         style.map('Compact.TButton', foreground=[('disabled', MUTED), ('selected', ACCENT)])
-        style.configure('Primary.TButton', background=self.bg, foreground=BG)
+        style.configure('Primary.TButton', background=self.bg, foreground=BG, font=(FONT, -15, 'bold'))
+        for name, padding in [('Nav', (13, 9)), ('Subtle', (8, 7)), ('Side', (9, 7)),
+                              ('Compose', (9, 7)), ('New', (12, 10)), ('Send', (12, 10))]:
+            key = name+'.TButton'
+            style.configure(key, font=(FONT, -14), padding=padding, width=0, anchor='center',
+                            foreground=INK if name in ('New', 'Compose') else MUTED)
+            style.map(key, foreground=[('disabled', '#68748A'), ('selected', ICE), ('active', INK)])
+        style.configure('New.TButton', font=(FONT, -15, 'bold'), anchor='w')
+        style.configure('Send.TButton', foreground=BG, font=(FONT, -14, 'bold'))
+        style.map('Send.TButton', foreground=[('disabled', MUTED), ('!disabled', BG)])
+        style.configure('Search.TEntry', padding=8, fieldbackground=self.surface, foreground=INK,
+                        insertcolor=INK, borderwidth=0, relief='flat', bordercolor=self.surface,
+                        lightcolor=self.surface, darkcolor=self.surface)
+        style.configure('Settings.TButton', font=(FONT, -14), padding=(10, 6))
         style.map('Primary.TButton', foreground=[('disabled', MUTED), ('active', BG)])
         style.configure('TEntry', padding=11, fieldbackground=self.surface, foreground=INK,
                         insertcolor=INK, bordercolor=LINE, lightcolor=LINE, darkcolor=LINE, borderwidth=1)
@@ -172,8 +206,16 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         style.configure('Card.TCheckbutton', background=self.panel, foreground=INK, indicatorbackground=self.surface)
         style.map('Card.TCheckbutton', background=[('active', self.panel)], indicatorbackground=[('selected', ACCENT)])
         style.configure('Treeview', rowheight=38, fieldbackground=self.panel, background=self.panel, foreground=INK, borderwidth=0)
-        style.configure('Treeview.Heading', font=('Noto Sans', 10, 'bold'), background=self.surface, foreground=MUTED, relief='flat')
+        style.configure('Treeview.Heading', font=(FONT, 10, 'bold'), background=self.surface, foreground=MUTED, relief='flat')
         style.map('Treeview', background=[('selected', '#243C48')], foreground=[('selected', INK)])
+        style.configure('Recent.Treeview', rowheight=36, background=self.surface, fieldbackground=self.surface,
+                        font=(FONT, -14), foreground='#C3CDDF', indent=0, borderwidth=0, relief='flat')
+        style.map('Recent.Treeview', background=[('selected', '#222D41')], foreground=[('selected', INK)])
+        style.layout('Recent.Treeview', [('Treeview.treearea', {'sticky': 'nsew'})])
+        style.layout('Recent.Treeview.Item', [
+            ('Treeitem.padding', {'sticky': 'nsew', 'children': [
+                ('Treeitem.image', {'side': 'left', 'sticky': ''}),
+                ('Treeitem.text', {'side': 'left', 'sticky': ''})]})])
         style.configure('Vertical.TScrollbar', background=LINE, troughcolor=self.bg, arrowcolor=MUTED, borderwidth=0, arrowsize=10)
         style.configure('TScrollbar', background=LINE, troughcolor=self.bg, bordercolor=self.bg,
                         lightcolor=self.bg, darkcolor=self.bg, arrowcolor=MUTED, relief='flat')
@@ -185,103 +227,267 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
 
 
     def _icon(self):
-        generated=Path(__file__).with_name('assets')/'jarvis-icon-v2.png'
-        if generated.is_file():
-            image=tk.PhotoImage(master=self.root,file=str(generated))
-            self.icon=image.subsample(max(1,image.width()//128))
-            self.root.iconphoto(True,self.icon)
-            return
-        # Code-native raster of the same triangle/J mark as the installed SVG.
-        icon = tk.PhotoImage(width=64, height=64)
-        pixels=[[self.bg]*64 for _ in range(64)]
-        def stroke(points,width=1):
-            for (x1,y1),(x2,y2) in zip(points,points[1:]):
-                count=max(1,int(math.hypot(x2-x1,y2-y1)*2))
-                for step in range(count+1):
-                    x=round(x1+(x2-x1)*step/count);y=round(y1+(y2-y1)*step/count)
-                    for dy in range(-width,width+1):
-                        for dx in range(-width,width+1):
-                            if 0<=x+dx<64 and 0<=y+dy<64:pixels[y+dy][x+dx]=ACCENT
-        stroke([(32+25*math.cos(a*math.pi/180),32+25*math.sin(a*math.pi/180)) for a in range(361)],0)
-        stroke([(32,18.5),(44,39.5),(20,39.5),(32,18.5)],0)
-        stroke([(29,27),(35,27),(35,33.5),(34.5,36.5),(31.5,38),(28,36.5),(28,34)],0)
-        icon.put(' '.join('{'+' '.join(row)+'}' for row in pixels))
-        self.icon = icon
-        self.root.iconphoto(True, icon)
+        assets = Path(__file__).with_name('assets') / 'icons'
+        self._icons = [tk.PhotoImage(master=self.root, file=str(assets / f'jarvis-{size}.png'))
+                       for size in (128, 64, 48, 32, 24, 16) if (assets / f'jarvis-{size}.png').is_file()]
+        if self._icons:
+            self.icon = self._icons[0]
+            self.root.iconphoto(True, *self._icons)
+
+    def _with_icon(self, widget, name, color=MUTED, size=17, gap=7):
+        widget._glyph = icon(widget, name, color, size, gap)
+        if widget._glyph:
+            widget.configure(image=widget._glyph, compound='left')
+        return widget
 
     def _layout(self):
-        sidebar = tk.Frame(self.root, bg=self.surface, width=210)
-        sidebar.pack(side='left', fill='y'); sidebar.pack_propagate(False)
-        brand = tk.Frame(sidebar, bg=self.surface); brand.pack(fill='x', padx=22, pady=(22, 18))
-        tk.Label(brand, text='JARVIS', bg=self.surface, fg=INK, font=('Noto Sans', 18, 'bold')).pack(anchor='w')
-        tk.Label(brand, text=f'Archivio locale  /  {self.jarvis.version}', bg=self.surface, fg=MUTED,
-                 font=('Noto Sans', 9)).pack(anchor='w', pady=(4, 0))
-        self.new_chat_button = ttk.Button(sidebar, text='+  Nuova chat', command=self._new_chat)
-        self.new_chat_button.pack(fill='x', padx=16, pady=(0, 14))
+        self._archive_preference = None
+        self.sidebar = sidebar = tk.Frame(self.root, bg=self.surface, width=246)
+        sidebar.pack_propagate(False)
+        brand = tk.Frame(sidebar, bg=self.surface)
+        brand.pack(fill='x', padx=20, pady=(12, 15))
+        self.brand_label = logo = tk.Label(brand, text='Quadria', bg=self.surface, fg=INK, font=(FONT, -20, 'bold'))
+        brand_mark(logo, ICE, ICE)
+        logo.pack(side='left')
+        self._brand_time = 0
+        tk.Label(brand, text=self.jarvis.version, font=(FONT, -12), bg=self.surface, fg=MUTED).pack(side='left', padx=7, pady=(5, 0))
+
+        self.new_chat_button = ttk.Button(sidebar, text='Nuova chat', style='New.TButton', command=self._new_chat)
+        self._with_icon(self.new_chat_button, 'new', ICE, 19, 10).pack(fill='x', padx=15, pady=(0, 12))
         self.nav = {}
-        tk.Label(sidebar, text='Chat salvate', bg=self.surface, fg=MUTED, font=('Noto Sans',9)).pack(anchor='w', padx=28, pady=(18,8))
-        self.chat_search=tk.StringVar();self._chat_search_after=None
-        self.chat_search_entry=ttk.Entry(sidebar,textvariable=self.chat_search,width=18)
-        self.chat_search_entry.pack(fill='x',padx=16,pady=(0,8))
-        self.chat_search_entry.bind('<Escape>',lambda _:(self.chat_search.set(''),'break')[1])
+        self.chat_search = tk.StringVar()
+        self._chat_search_after = None
+        search = tk.Frame(sidebar, bg=self.surface)
+        search.pack(fill='x', padx=22, pady=(1, 12))
+        glass = tk.Label(search, bg=self.surface, fg=MUTED)
+        self._with_icon(glass, 'search', MUTED, 18, 0).pack(side='left')
+        self.chat_search_entry = ttk.Entry(search, textvariable=self.chat_search, width=12,
+                                           style='Search.TEntry', font=(FONT, -14))
+        self.chat_search_entry.pack(fill='x', side='left', expand=True)
+        self._hint(self.chat_search_entry, 'Cerca nelle chat', self.surface, self.chat_search)
+        self.chat_search_entry.bind('<Escape>', lambda _: (self.chat_search.set(''), 'break')[1])
         self.root.bind('<Control-f>', self._open_chat_search)
-        self.chat_search.trace_add('write',lambda *_:self._queue_chat_search())
-        tk.Label(sidebar,text='Cerca nel titolo e nei messaggi',bg=self.surface,fg=MUTED,font=('Noto Sans',8)).pack(anchor='w',padx=18,pady=(0,8))
-        actions=tk.Frame(sidebar,bg=self.surface);actions.pack(fill='x',padx=16,pady=(0,6))
-        def chat_action(text, command):
-            return ttk.Button(actions, text=text, command=command, style='Archive.TButton', state='disabled')
-        self.pin_chat_button=chat_action('☆ Fissa',self._pin_chat);self.pin_chat_button.pack(side='left',fill='x',expand=True,padx=(0,4))
-        self.delete_chat_button=chat_action('Elimina',self._delete_chat);self.delete_chat_button.pack(side='left',fill='x',expand=True)
-        self.chat_ids=[]
-        self.chat_list=tk.Listbox(sidebar,bg=self.surface,fg=MUTED,selectbackground=self.panel,selectforeground=INK,
-            relief='flat',highlightthickness=0,bd=0,font=('Noto Sans',10),height=3,activestyle='none',exportselection=False)
-        self.chat_list.pack(fill='both',expand=True,padx=20,pady=(0,12))
-        self.chat_list.bind('<<ListboxSelect>>',self._select_chat)
-        bottom = tk.Frame(sidebar, bg=self.surface); bottom.pack(side='bottom', fill='x', padx=16, pady=12,before=self.chat_list)
+        self.chat_search.trace_add('write', lambda *_: self._queue_chat_search())
+        tk.Frame(sidebar, bg=LINE, height=1).pack(fill='x', padx=21)
+        tk.Label(sidebar, text='Conversazioni', bg=self.surface, fg=MUTED,
+                 font=(FONT, -13, 'bold')).pack(anchor='w', padx=22, pady=(21, 12))
+        self.chat_ids = []
+        bottom = tk.Frame(sidebar, bg=self.surface)
+        bottom.pack(side='bottom', fill='x', padx=16, pady=(0, 15))
+        self.session_text = self.tr.var('Sessione locale')
+        self.session_summary = tk.StringVar()
+        self.host_readout = tk.StringVar()
+        host = tk.Frame(bottom, bg=self.surface)
+        host.pack(fill='x', pady=(10, 12))
+        self.host_label = caption = tk.Label(host, text='Sistema', bg=self.surface, fg=INK, font=(FONT, -14, 'bold'))
+        self._with_icon(caption, 'activity', ICE).pack(anchor='w', padx=4)
+        tk.Label(host, textvariable=self.host_readout, bg=self.surface,
+                 fg=MUTED, font=(FONT, -13)).pack(anchor='w', padx=4, pady=(6, 6))
+        self.ram_meter = tk.Canvas(host, width=200, height=4, bg=LINE, highlightthickness=0)
+        self.ram_fill = self.ram_meter.create_rectangle(0, 0, 0, 4, fill=ICE, width=0)
+        self.ram_meter.pack(anchor='w', padx=5)
+        self.service_links = links = tk.Frame(bottom, bg=self.surface)
+        links.pack(anchor='w', pady=(0, 10))
+        for title, page in (('Servizi', 'Servizi'), ('Server MCP', 'MCP')):
+            ttk.Button(links, text=title, style='Side.TButton',
+                       command=lambda p=page: self.show(p)).pack(side='left', padx=(0, 4))
+        tk.Frame(bottom, bg=LINE, height=1).pack(fill='x', pady=(0, 12))
+        tk.Label(bottom, textvariable=self.session_text, fg=INK, bg=self.surface,
+                 font=(FONT, -14, 'bold'), wraplength=204, justify='left').pack(anchor='w', padx=5)
+        tk.Label(bottom, textvariable=self.session_summary, fg=MUTED, bg=self.surface,
+                 font=(FONT, -13)).pack(anchor='w', padx=5, pady=(2, 6))
+        self.session_actions = tk.Frame(bottom, bg=self.surface)
+        self.session_actions.pack(fill='x')
+        self.lock_button = ttk.Button(self.session_actions, text='Blocca', style='Side.TButton',
+                                      command=lambda: self._suspend_text_session(manual=True))
+        self._with_icon(self.lock_button, 'lock').pack(side='left')
+        self.logout_button = ttk.Button(self.session_actions, text='Esci', style='Side.TButton',
+                                        command=self._logout_session)
+        self._with_icon(self.logout_button, 'logout').pack(side='right')
         self.undo_chat_button = ttk.Button(bottom, text='Annulla eliminazione', command=self._undo_delete_chat,
                                            style='Archive.TButton')
-        self.session_text = tk.StringVar(value='Sessione bloccata' if self.jarvis.role=='locked' else 'Sessione locale')
-        tk.Label(bottom, textvariable=self.session_text, bg=self.surface, fg=MUTED, font=('Noto Sans',9), anchor='w').pack(fill='x', padx=12, pady=(12,0))
-        self.sidebar = sidebar
-        self.sidebar.pack_forget()
+        self.chat_actions = tk.Frame(sidebar, bg=self.surface)
+        self.pin_chat_button = ttk.Button(self.chat_actions, style='Archive.TButton', command=self._pin_chat)
+        self.pin_chat_button.pack(side='left', fill='x', expand=True, padx=(0, 5))
+        self.delete_chat_button = ttk.Button(self.chat_actions, text='Elimina', style='Archive.TButton', command=self._delete_chat)
+        self.delete_chat_button.pack(side='left', fill='x', expand=True)
+        self.chat_list = ttk.Treeview(sidebar, style='Recent.Treeview', selectmode='browse', show='tree', height=3)
+        self.chat_list.column('#0', width=165, minwidth=80, stretch=True)
+        self.chat_list.pack(fill='both', expand=True, padx=19, pady=(0, 12))
+        self.chat_list.bind('<<TreeviewSelect>>', self._select_chat)
+        self.chat_list.bind('<Configure>', self._fit_chat_titles)
+        self._title_font = tkfont.Font(self.root, font=(FONT, -14))
+        self._chat_icon = icon(sidebar, 'chat', MUTED, 15, 8)
+        self.archive_hint = tk.Label(self.chat_list, text='Nessuna chat salvata', bg=self.surface,
+                                     font=(FONT, -13), fg=MUTED)
         self.outer = outer = ttk.Frame(self.root)
         outer.pack(side='left', fill='both', expand=True)
-        toolbar = ttk.Frame(outer, padding=(24, 8))
+        self.toolbar = toolbar = ttk.Frame(outer, padding=(18, 13))
         toolbar.pack(fill='x')
-        self.archive_button = ttk.Button(toolbar, text='Archivio', style='Compact.TButton',
+        self.archive_button = ttk.Button(toolbar, text='Archivio', style='Subtle.TButton',
                                          command=self._toggle_archive)
-        self.archive_button.pack(side='left')
-        ttk.Button(toolbar, text='Logout', style='Compact.TButton', command=self._logout_session).pack(side='left', padx=6)
+        self._with_icon(self.archive_button, 'archive', MUTED, 20, 0).pack(side='left')
         self.toolbar_nav = {}
-        for title, page in (('Impostazioni', 'Servizi'), ('Posta', 'Email'), ('Conversazione', 'Conversazione')):
-            button = ttk.Button(toolbar, text=title, style='Compact.TButton',
-                                command=lambda target=page: self.show(target))
-            button.pack(side='right', padx=(4, 0))
+        for title, page, symbol in (('Impostazioni', 'Servizi', 'settings'), ('Posta', 'Email', 'mail'),
+                                    ('Chat', 'Conversazione', 'chat')):
+            button = ttk.Button(toolbar, text=title, style='Nav.TButton',
+                                command=lambda target=page: self.show(
+                                    self._last_settings_page if target == 'Servizi' else target))
+            self._with_icon(button, symbol).pack(side='right', padx=(5, 0))
             self.toolbar_nav[page] = button
-        self.status = tk.StringVar(value='Inserisci il PIN' if self.jarvis.role=='locked' else 'Pronto')
-        footer = tk.Frame(outer,bg=self.bg);footer.pack(side='bottom',fill='x')
-        tk.Label(footer,textvariable=self.status,bg=self.bg,fg=MUTED,font=('Noto Sans',9),anchor='w',padx=30,pady=8,wraplength=900).pack(fill='x')
+        self.language_panel = ttk.Frame(toolbar)
+        self.language_caption = ttk.Label(self.language_panel, text='Lingua interfaccia', style='Hint.TLabel')
+        self.language_caption.pack(side='left', padx=(6, 8))
+        self.language_box = ttk.Combobox(self.language_panel, state='readonly', width=10,
+                                         values=list(LANGUAGES.values()))
+        self.language_box.set(LANGUAGES[self.tr.lang])
+        self.language_box.pack(side='right')
+        self.language_box.bind('<<ComboboxSelected>>', self._change_language)
+        for event in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            self.language_box.bind(event, lambda _: 'break')
+        self.route_text = tk.StringVar()
+        self.route_label = ttk.Button(toolbar, style='Subtle.TButton', command=lambda: self.show('Servizi'))
+        self._with_icon(self.route_label, 'modello', ICE, 18).pack(side='left', padx=(12, 0))
+        toolbar.bind('<Configure>', self._fit_toolbar)
+        self.root.bind('<Configure>', self._fit_archive, add='+')
+        self.status = tk.StringVar(value='' if self.jarvis.role=='locked' else 'Pronto')
+        self.activity_text = tk.StringVar()
+        self.activity_entries = []
+        self.footer = footer = tk.Frame(outer, bg=self.bg)
+        footer.pack(side='bottom', fill='x', padx=24, pady=(0, 12))
+        self.activity_button = ttk.Button(footer, text='Attività', style='Subtle.TButton',
+                                          command=self._show_activity)
+        self._with_icon(self.activity_button, 'activity').pack(side='right')
+        self.status_label = tk.Label(footer, bg=self.bg, fg=MUTED, font=(FONT, -13),
+                                     anchor='w', justify='left', wraplength=760)
+        self.status_label.pack(side='left', fill='x', expand=True)
+        footer.bind('<Configure>', lambda e: self.status_label.configure(wraplength=max(200, e.width-120)))
+        self.status.trace_add('write', self._status_changed)
+        self.activity_text.trace_add('write', self._status_changed)
+        self._status_changed()
         self.body=ttk.Frame(outer,padding=(24,8));self.body.pack(fill='both',expand=True)
         self.chat_frame=ttk.Frame(self.body)
         self.settings_nav = ttk.Frame(self.body, style='Card.TFrame', padding=(10, 14))
-        ttk.Label(self.settings_nav, text='Impostazioni', style='Card.TLabel',
-                  font=('Noto Sans', 14, 'bold')).pack(anchor='w', padx=8, pady=(0, 10))
+        self.settings_title = ttk.Label(self.settings_nav, text='Impostazioni', style='Card.TLabel',
+                                        font=(FONT, -19, 'bold'))
+        self.settings_title.pack(anchor='w', padx=8, pady=(0, 10))
         for group, items in (
             ('Preferenze', (('Aspetto', 'Aspetto'), ('Profili', 'Personalizzazione'), ('Voce', 'Voce'))),
             ('Connessioni', (('Servizi', 'Modelli e servizi'), ('Discord','Discord'), ('MCP', 'Server MCP'), ('Visione', 'Visione e browser'), ('Skill', 'Competenze'))),
             ('Sistema', (('Sicurezza','Sicurezza'),('Comandi', 'Comandi'), ('Manutenzione', 'Manutenzione'))),
         ):
             ttk.Label(self.settings_nav, text=group, style='Card.TLabel',
-                      font=('Noto Sans', 9, 'bold')).pack(anchor='w', padx=8, pady=(8, 2))
+                      font=(FONT, -12, 'bold')).pack(anchor='w', padx=8, pady=(8, 2))
             for page, label in items:
                 button = ttk.Button(self.settings_nav, text=label, style='Settings.TButton',
                                     command=lambda target=page: self.show(target))
                 button.pack(fill='x')
                 self.nav[page] = button
-        ttk.Button(self.settings_nav, text='← Torna alla chat', style='Settings.TButton',
-                   command=lambda: self.show('Conversazione')).pack(fill='x', pady=(12, 0))
+        self.back_to_chat = ttk.Button(self.settings_nav, text='← Torna alla chat', style='Settings.TButton',
+                                       command=lambda: self.show('Conversazione'))
+        self.back_to_chat.pack(fill='x', pady=(12, 0))
+        self.settings_nav.bind('<Configure>', self._fit_settings)
         self._chat()
 
+    def _fit_settings(self, event):
+        compact = event.height < 630
+        if compact == getattr(self, '_compact_settings', None):
+            return
+        self._compact_settings = compact
+        if compact:
+            self.settings_title.pack_forget()
+            self.back_to_chat.pack_forget()
+        elif not self.settings_title.winfo_manager():
+            self.settings_title.pack(anchor='w', padx=8, pady=(0, 10),
+                                     before=self.settings_nav.pack_slaves()[0])
+            self.back_to_chat.pack(fill='x', pady=(12, 0))
+        for button in self.nav.values():
+            button.configure(padding=(10, 3 if compact else 6))
+        self.settings_nav.configure(padding=(10, 6 if compact else 14))
+
+    def _status_changed(self, *_):
+        status, activity = self.status.get(), self.activity_text.get()
+        if activity in ('Registro conversazione', 'Strumenti locali pronti'):
+            activity = ''
+        if self.page == 'Conversazione' and activity:
+            status = activity if status in ('Pronto', 'Nuova chat pronta') else self.tr(status) + '  ·  ' + self.tr(activity)
+        self.status_label.configure(text=self.tr(status))
+
+    def _change_language(self, _=None):
+        code = next((key for key, name in LANGUAGES.items() if name == self.language_box.get()), None)
+        if not code or self.jarvis.role != 'admin' or self.page not in self.nav:
+            self.language_box.set(LANGUAGES[self.tr.lang])
+            return
+        if code == self.tr.lang:
+            return
+        try:
+            self.jarvis.settings.save(updates={'ui_language':code})
+        except OSError as error:
+            self.language_box.set(LANGUAGES[self.tr.lang])
+            self.status.set(str(error))
+            return
+        self.tr.change(code)
+        self.root.title(f'Quadria {self.jarvis.version}' + self.tr(' — Assistente personale'))
+        self._route_display = self._last_layout = self._chat_action_state = None
+        self._fit_archive()
+        self._update_telemetry()
+        self._update_chat_actions()
+        self.transcript.translate_menu()
+        if self._welcome:
+            self._reset_chat_view()
+        if self.hud.geometry:
+            self.hud._actions()
+        if 'Aspetto' in self._settings_pages:
+            self.appearance.refresh()
+            self.appearance.preview.last_frame = None
+        self._saved()
+
+    def _hint(self, field, text, bg, variable=None):
+        hint = tk.Label(field, text=text, fg=MUTED, bg=bg, font=field.cget('font'), bd=0,
+                        padx=0, pady=0, cursor='xterm')
+        def update(*_):
+            if variable is None:
+                if field.edit_modified():
+                    field.edit_modified(False)
+            if field.get() or (variable is not None and field.focus_get() == field):
+                hint.place_forget()
+            else:
+                hint.place(x=9 if variable is not None else 3, y=8 if variable is not None else 1)
+        hint.bind('<Button-1>', lambda _: field.focus_set())
+        if variable is None:
+            field.bind('<<Modified>>', update)
+        else:
+            field.bind('<FocusIn>', update)
+            field.bind('<FocusOut>', update)
+            variable.trace_add('write', update)
+        update()
+        return hint
+
+    def _fit_toolbar(self, event):
+        self.toolbar_nav['Servizi'].configure(text=self.tr('Opzioni' if event.width < 720 else 'Impostazioni'))
+        if event.width < 1080:
+            self.language_caption.pack_forget()
+        elif not self.language_caption.winfo_manager():
+            self.language_caption.pack(side='left', padx=(6, 8))
+        self._update_telemetry()
+
+    def _fit_archive(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return
+        width = self.root.winfo_width()
+        show = width >= 1080 if self._archive_preference is None else self._archive_preference
+        show = show and self.page in ('Conversazione', 'Email') and self.jarvis.role != 'locked'
+        if show and not self.sidebar.winfo_manager():
+            self.sidebar.pack(side='left', fill='y', before=self.outer)
+        elif not show and self.sidebar.winfo_manager():
+            self.sidebar.pack_forget()
+        caption = '' if show else self.tr('  Archivio')
+        if self.archive_button._glyph and self.archive_button.cget('text') != caption:
+            self.archive_button.configure(text=caption)
+        if show:
+            desired = 246 if width >= 1000 else 218
+            if self.sidebar.winfo_reqwidth() != desired:
+                self.sidebar.configure(width=desired)
 
     def _close_settings(self, _):
         if self.page in self.nav:
@@ -291,12 +497,12 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
     def _toggle_archive(self):
         if self.jarvis.role == 'locked':
             return
-        if self.sidebar.winfo_manager():
-            self.sidebar.pack_forget()
-            self.archive_button.configure(text='Archivio')
-        else:
-            self.sidebar.pack(side='left', fill='y', before=self.outer)
-            self.archive_button.configure(text='Chiudi archivio')
+        if self.page not in ('Conversazione', 'Email'):
+            self._archive_preference = True
+            self.show('Conversazione')
+            return
+        self._archive_preference = not self.sidebar.winfo_manager()
+        self._fit_archive()
 
     def _open_chat_search(self, _):
         if self.jarvis.role != 'locked':
@@ -316,15 +522,42 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             self.status.set('Errore interfaccia: ' + str(exc))
 
     def _clear_page(self):
+        """Discard the whole settings session when locking, including secret fields."""
+        self._login_core = None
         for child in self.body.winfo_children():
             child.pack_forget()
             if child not in (self.chat_frame, self.settings_nav):
                 child.destroy()
+        self._settings_pages.clear()
+        self.speech_panel = None
+        self.language_panel.pack_forget()
+        self.appearance = None
+        self._settings_canvas = self.content = None
+        self._last_settings_page = 'Servizi'
+
+    def _refresh_page(self, name):
+        """Invalidate only data that was changed, even if the user has moved on."""
+        cached = self._settings_pages.pop(name, None)
+        if cached:
+            cached[0].destroy()
+        if self.page == name:
+            self.show(name)
 
     def show_login(self):
         self.page = 'Accesso'
+        self.activity_button.pack_forget()
+        self._status_changed()
         self.sidebar.pack_forget()
-        self.archive_button.configure(text='Archivio', state='disabled')
+        self.toolbar.pack_forget()
+        self.session_text.set('Sessione bloccata')
+        self.approval_frame.pack_forget()
+        self.approval_text.set('')
+        self.approval_details.configure(state='normal')
+        self.approval_details.delete('1.0', 'end')
+        self.approval_details.configure(state='disabled')
+        self.entry.configure(state='normal')
+        self.composer.pack(side='bottom', fill='x', pady=(16, 0), before=self.workspace)
+        self.archive_button.configure(state='disabled')
         for button in self.toolbar_nav.values():
             button.state(['disabled'])
         self._clear_page()
@@ -333,41 +566,52 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         self.new_chat_button.configure(state='disabled')
         frame = ttk.Frame(self.body)
         frame.pack(fill='both', expand=True)
-        core = tk.Canvas(frame, height=160, bg=self.bg, highlightthickness=0)
-        core.pack(fill='x', pady=(12, 18))
-        core.bind('<Configure>', lambda e: self._draw_core(core, e.width, e.height, locked=True))
+        banner = tk.Label(frame, text='Quadria', bg=self.bg, fg=INK, font=(FONT, -19, 'bold'))
+        brand_mark(banner, self.hud.accent, self.active_theme[4]['right'])
+        banner.place(x=0, y=5)
         card = ttk.Frame(frame)
-        card.pack(anchor='center', fill='x', padx=55)
+        card.place(relx=.5, rely=.5, anchor='center', width=368)
+        core = tk.Canvas(card, height=218, bg=self.bg, highlightthickness=0)
+        core.pack(fill='x', pady=(0, 10))
+        core.bind('<Configure>', lambda e: self._draw_core(core, e.width, e.height))
         suspended = bool(self.jarvis._reauth_user)
         name = self.jarvis.registry.display_of(self.jarvis._reauth_user) if suspended else ''
-        ttk.Label(card, text=f'Bentornato, {name}' if suspended else 'Accesso a JARVIS', style='Title.TLabel').pack(anchor='w')
-        ttk.Label(card, text='Inserisci la password di questa sessione. Per cambiare account, fai logout.' if suspended
-                  else 'Inserisci la password per accedere a chat e impostazioni.',
-                  style='Hint.TLabel', wraplength=600).pack(anchor='w', pady=(10, 22))
+        ttk.Label(card, text='Riprendi la sessione' if suspended else 'Bentornato', font=(FONT, -30, 'bold')).pack()
+        display_name = ' '.join((name or '').split())
+        if len(display_name) > 36:
+            display_name = display_name[:35] + '…'
+        greeting = ttk.Label(card, style='Hint.TLabel', justify='center', wraplength=380)
+        greeting.pack(pady=(2, 24))
+        ttk.Label(card, text='Password', font=(FONT, 10, 'bold')).pack(anchor='w', pady=(0, 6))
         self.pin_value = tk.StringVar()
-        self.pin_entry = ttk.Entry(card, textvariable=self.pin_value, show='●', width=30)
+        self.pin_entry = ttk.Entry(card, textvariable=self.pin_value, show='●', exportselection=False)
         self.pin_entry.pack(anchor='w', fill='x')
         self.pin_entry.bind('<Return>', lambda _: self._unlock())
-        self.login_error = tk.StringVar()
-        tk.Label(card, textvariable=self.login_error, bg=self.bg, fg=AMBER,
-                 font=('Noto Sans', 11)).pack(anchor='w', pady=10)
-        self.unlock_button = ttk.Button(card, text='Sblocca JARVIS', style='Primary.TButton', command=self._unlock)
-        self.unlock_button.pack(anchor='w', pady=(0, 12))
+        self.login_error = self.tr.var()
+        tk.Label(card, textvariable=self.login_error, bg=self.bg, fg=AMBER, anchor='w',
+                 font=(FONT, 10), wraplength=388, justify='left').pack(fill='x', pady=6)
+        self.unlock_button = ttk.Button(card, text='Sblocca' if suspended else 'Accedi',
+                                        style='Primary.TButton', command=self._unlock)
+        self.unlock_button.pack(fill='x', pady=(0, 12))
         if suspended:
-            ttk.Button(card, text='Logout e cambia account', command=self._logout_session).pack(anchor='w')
-        self.root.after_idle(self.pin_entry.focus_set)
+            ttk.Button(card, text='Logout e cambia account', style='Compact.TButton',
+                       command=self._logout_session).pack()
+        entry = self.pin_entry
+        self.tr.apply(frame)
+        greeting.configure(text=display_name if suspended else self.tr('Accedi al tuo assistente personale'))
+        self.root.after_idle(lambda: entry.focus_set() if entry.winfo_exists() else None)
 
     def _unlock(self):
         if self.busy:
-            self.login_error.set('Chiusura dell’operazione precedente in corso. Riprova fra poco.')
+            self.login_error.set('Operazione in chiusura. Riprova fra poco.')
             return
         if time.monotonic() < self._login_retry_at:
-            self.login_error.set('Troppi tentativi. Attendi 30 secondi prima di riprovare.')
+            self.login_error.set(f'Riprova tra {math.ceil(self._login_retry_at - time.monotonic())} s.')
             return
         pin = self.pin_value.get()
         self.pin_value.set('')
         if not pin:
-            self.login_error.set('Inserisci il PIN personale.')
+            self.login_error.set('Inserisci la password.')
             self.pin_entry.focus_set()
             return
         if not self.jarvis.authenticate(pin):
@@ -375,21 +619,24 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             if self._login_failures >= 3:
                 self._login_failures = 0
                 self._login_retry_at = time.monotonic() + 30
-                self.login_error.set('Troppi tentativi. Attendi 30 secondi prima di riprovare.')
+                self.login_error.set('Troppi tentativi. Riprova tra 30 s.')
             else:
-                self.login_error.set('PIN errato. Riprova.')
+                self.login_error.set('Password errata. Riprova.')
             self.pin_entry.focus_set()
             return
         self._login_failures=0
         self._login_retry_at=0
+        self.toolbar.pack(fill='x', before=self.body)
         for button in self.nav.values():
             button.state(['!disabled'])
         self.new_chat_button.configure(state='normal')
         self.archive_button.configure(state='normal')
         for page, button in self.toolbar_nav.items():
             button.state(['!disabled'] if page == 'Conversazione' or self.jarvis.role == 'admin' else ['disabled'])
+        for button in self.service_links.winfo_children():
+            button.state(['!disabled'] if self.jarvis.role == 'admin' else ['disabled'])
         self.session_text.set('Amministratore' if self.jarvis.role == 'admin' else 'Utente secondario')
-        self.status.set('Accesso effettuato. Pronto.')
+        self.status.set('Pronto')
         self._user_activity()
         self.show('Conversazione')
         self._refresh_chats()
@@ -413,14 +660,37 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         if page != 'Conversazione' and self.jarvis.role != 'admin':
             self.status.set('Le impostazioni sono riservate all’amministratore.')
             return
+        previous = self.page
+        if previous == page and page in self._settings_pages:
+            return
+        if previous == 'Accesso':
+            self._clear_page()
+        elif previous == 'Conversazione' and page != previous:
+            self.chat_frame.pack_forget()
+        elif previous in self._settings_pages:
+            self._settings_pages[previous][0].pack_forget()
+        if page not in self.nav:
+            self.settings_nav.pack_forget()
+            self.language_panel.pack_forget()
+        else:
+            self._last_settings_page = page
+            if not self.language_panel.winfo_manager():
+                self.language_panel.pack(side='right', padx=9, before=self.route_label)
         self.page = page
+        self._fit_archive()
+        if not self.activity_button.winfo_manager():
+            self.activity_button.pack(side='right', before=self.status_label)
+        self._status_changed()
         for target, button in self.toolbar_nav.items():
             selected = target == page or (target == 'Servizi' and page not in {'Email', 'Conversazione'})
-            button.state(['selected'] if selected else ['!selected'])
+            if button.instate(['selected']) != selected:
+                button.state(['selected'] if selected else ['!selected'])
         for name, button in self.nav.items():
-            button.state(['selected'] if name == page else ['!selected'])
-        self._clear_page()
+            if button.instate(['selected']) != (name == page):
+                button.state(['selected'] if name == page else ['!selected'])
         if page == 'Conversazione':
+            self._settings_canvas = None
+            self._last_layout = None
             self.jarvis._conversation_scope()
             if self._view_chat_id!=self.jarvis._chat_id:
                 self._reset_chat_view()
@@ -428,169 +698,315 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                 self._view_chat_id=self.jarvis._chat_id
             self._refresh_chats()
             self.chat_frame.pack(fill='both', expand=True)
+            self._fit_instruments()
             self.entry.focus_set()
             return
-        if page != 'Email':
-            if self.sidebar.winfo_manager():
-                self._toggle_archive()
+        if page != 'Email' and not self.settings_nav.winfo_manager():
             self.settings_nav.pack(side='left', fill='y', padx=(0, 22))
+        if page in self._settings_pages:
+            if page == 'Voce':
+                self.speech_panel.refresh_language()
+            frame, self._settings_canvas, self.content = self._settings_pages[page]
+            frame.pack(fill='both', expand=True)
+            return
+        self._build_page(page)
+
+    def _build_page(self, page):
         canvas_frame = ttk.Frame(self.body)
-        canvas_frame.pack(fill='both', expand=True)
         canvas = tk.Canvas(canvas_frame, bg=self.bg, highlightthickness=0)
         self._settings_canvas = canvas
-        scrollbar = ttk.Scrollbar(canvas_frame, orient='vertical', command=canvas.yview)
+        canvas.scroll = WheelScroll(canvas, self._motion_mode)
+        scrollbar = ttk.Scrollbar(canvas_frame, orient='vertical', command=canvas.scroll.scrollbar)
         canvas.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side='right', fill='y')
         canvas.pack(side='left', fill='both', expand=True)
         self.content = ttk.Frame(canvas)
         window = canvas.create_window((0, 0), window=self.content, anchor='nw')
-        self.content.bind('<Configure>', lambda _: canvas.configure(scrollregion=canvas.bbox('all')))
+        region_size = None
+        def resize_region(event):
+            nonlocal region_size
+            # Scrolling a canvas window also sends Configure on every move.
+            if region_size != (event.width, event.height):
+                region_size = event.width, event.height
+                canvas.scroll.cancel()
+                canvas.configure(scrollregion=(0, 0, event.width, event.height))
+        self.content.bind('<Configure>', resize_region)
         def resize_content(event):
             width=min(event.width,920)
             canvas.itemconfigure(window,width=width)
             canvas.coords(window,max(0,(event.width-width)//2),0)
         canvas.bind('<Configure>',resize_content)
-        {'Email': self._email_page, 'Servizi': self._services, 'Aspetto': self._appearance, 'Profili': self._profiles, 'Voce': self._voice,
-         'Skill': self._skills, 'MCP': self._mcp, 'Comandi': self._commands,
-         'Manutenzione': self._maintenance, 'Visione': self._vision_page,'Discord':self._discord_page,
-         'Sicurezza':self._security_page}[page]()
+        builders = {'Email': self._email_page, 'Servizi': self._services, 'Aspetto': self._appearance,
+                    'Profili': self._profiles, 'Voce': self._voice, 'Skill': self._skills,
+                    'MCP': self._mcp, 'Comandi': self._commands, 'Manutenzione': self._maintenance,
+                    'Visione': self._vision_page, 'Discord': self._discord_page, 'Sicurezza': self._security_page}
+        try:
+            builders[page]()
+            self.tr.apply(self.content)
+            # Intercept the wheel before ttk can silently change a closed
+            # selector while the surrounding document is scrolling.
+            children = self.content.winfo_children()
+            while children:
+                control = children.pop()
+                if isinstance(control, (ttk.Combobox, ttk.Spinbox, ttk.Scale)):
+                    canvas.scroll.bind_wheel(control)
+                else:
+                    children.extend(control.winfo_children())
+        except Exception:
+            canvas_frame.destroy()
+            raise
+        self._settings_pages[page] = (canvas_frame, canvas, self.content)
+        canvas_frame.pack(fill='both', expand=True)
 
     def _chat(self):
-        header = ttk.Frame(self.chat_frame)
-        header.pack(fill='x', pady=(0, 10))
-        ttk.Label(header, text='JARVIS', font=('Noto Sans', 17, 'bold')).pack(side='left')
-        self.route_text = tk.StringVar()
-        route_label = ttk.Label(header, textvariable=self.route_text, style='Hint.TLabel', justify='right')
-        route_label.pack(side='right')
-        header.bind('<Configure>', lambda e: route_label.configure(wraplength=max(160, e.width - 160)))
-
         stage = self.instrument_stage = ttk.Frame(self.chat_frame)
-        stage.pack(fill='x', pady=(0, 8))
+        stage.place(x=0, y=0, relwidth=1, height=100)
         self.chat_frame.bind('<Configure>', self._fit_instruments)
-        self.core_canvas = tk.Canvas(stage, height=132, width=290, bg=self.bg,
-                                     highlightbackground=LINE, highlightthickness=1)
-        self.core_canvas.pack(side='left', fill='both', expand=True)
-        self.hud = HudCore(self.core_canvas)
-        self.core_canvas.bind('<Configure>', lambda e: self.hud.resize(e.width, e.height))
-        instruments = self.voice_instruments = tk.Frame(stage, bg=self.panel, width=204)
-        instruments.pack(side='right', fill='y', padx=(6, 0))
-        instruments.pack_propagate(False)
-        tk.Label(instruments, text='HOST LOCALE', fg=MUTED, bg=self.panel,
-                 font=('Noto Sans Mono', 9)).pack(anchor='w', padx=12, pady=(9, 0))
-        self.host_readout = tk.StringVar()
-        tk.Label(instruments, textvariable=self.host_readout, fg=INK, bg=self.panel, justify='left',
-                 font=('Noto Sans Mono', 9)).pack(anchor='w', padx=12, pady=(6, 0))
-        self.ram_meter = tk.Canvas(instruments, width=176, height=5, bg=LINE, highlightthickness=0)
-        self.ram_fill = self.ram_meter.create_rectangle(0, 0, 0, 5, fill=ACCENT, width=0)
-        self.ram_meter.pack(anchor='w', padx=12, pady=(5, 0))
+        self.core_canvas = tk.Canvas(stage, height=132, width=290, bg=self.bg, takefocus=True,
+                                     highlightcolor=ACCENT, highlightbackground=self.bg, highlightthickness=0)
+        self.core_canvas.pack(fill='both', expand=True)
+        self.hud = AmbientCore(self.core_canvas, interactive=True)
+        self._hud_pressed = None
+        self.core_canvas.bind('<Configure>', self._resize_core)
+        self.core_canvas.bind('<Motion>', self._point_core)
+        self.core_canvas.bind('<ButtonPress-1>', self._press_core)
+        self.core_canvas.bind('<ButtonRelease-1>', self._release_core)
+        self.core_canvas.bind('<Leave>', self._clear_core)
+        self.core_canvas.bind('<Unmap>', self._clear_core)
+        self.core_canvas.bind('<FocusOut>', self._clear_core)
+        self.core_canvas.bind('<FocusIn>', self._focus_core)
+        for key in ('Left', 'Right', 'Down', 'Up', 'Return', 'KP_Enter', 'space', 'Escape'):
+            self.core_canvas.bind(f'<{key}>', self._key_core)
         self.telemetry = tk.StringVar()
         self._telemetry_at = 0.0
         self._work_state = 'working'
         self._listening = False
-        links = ttk.Frame(instruments, style='Card.TFrame')
-        links.pack(side='bottom', anchor='w', padx=8, pady=5)
-        ttk.Button(links, text='Servizi', style='Compact.TButton',
-                   command=lambda: self.show('Servizi')).pack(side='left', padx=(0, 4))
-        ttk.Button(links, text='MCP', style='Compact.TButton',
-                   command=lambda: self.show('MCP')).pack(side='left')
-
-        activity = ttk.Frame(self.chat_frame)
-        activity.pack(fill='x', pady=(0, 6))
-        self.activity_text = tk.StringVar(value='Registro conversazione')
-        self.activity_entries = []
-        ttk.Button(activity, text='Attività', style='Compact.TButton',
-                   command=self._show_activity).pack(side='right')
-        activity_label = ttk.Label(activity, textvariable=self.activity_text, style='Hint.TLabel')
-        activity_label.pack(side='left', fill='x', expand=True)
-        activity.bind('<Configure>', lambda e: activity_label.configure(wraplength=max(180, e.width - 120)))
-        self.workspace=ttk.Frame(self.chat_frame);self.workspace.pack(fill='both',expand=True)
-        from chat_view import ChatCanvas
-        self.transcript=ChatCanvas(self.workspace,height=12,width=30,wrap='word',bg=self.bg,fg=INK,
-            font=('Noto Sans',13),relief='flat',borderwidth=0,highlightthickness=0,
-            padx=10,pady=8,state='disabled',cursor='arrow',selectbackground='#30405A',spacing1=3,spacing3=7)
-        self.transcript.pack(side='left',fill='both',expand=True)
-        scroll=ttk.Scrollbar(self.workspace,command=self.transcript.yview);scroll.pack(side='right',fill='y')
-        self.transcript.configure(yscrollcommand=scroll.set)
-        self.transcript.tag_configure('assistant_name',foreground=ACCENT,font=('Noto Sans',10,'bold'),spacing1=22,spacing3=7)
-        self.transcript.tag_configure('user_name',foreground=MUTED,font=('Noto Sans',10,'bold'),justify='right',spacing1=22,spacing3=7)
-        self.transcript.tag_configure('assistant',foreground=INK,spacing3=14)
-        self.transcript.tag_configure('user',foreground=INK,justify='right',spacing1=8,spacing3=16)
-        self.transcript.tag_configure('bold',font=('Noto Sans',13,'bold'))
-        self.transcript.tag_configure('inline',font=('Noto Sans Mono',10),background=self.panel)
-        self.transcript.tag_configure('code',font=('Noto Sans Mono',10),background=self.surface,spacing1=8,spacing3=12)
-        self.transcript.tag_configure('welcome',font=('Noto Sans',21,'bold'),foreground=INK,justify='center',spacing3=18)
-        self.transcript.tag_configure('welcome_hint',font=('Noto Sans',11),foreground=MUTED,justify='center',spacing3=12)
-        def margins(event):
-            pad=max(12,(event.width-800)//2)
-            for tag in ('assistant_name','assistant','code'):
-                self.transcript.tag_configure(tag,lmargin1=pad,lmargin2=pad,rmargin=pad)
-            self.transcript.tag_configure('user_name',rmargin=pad)
-            self.transcript.tag_configure('user',lmargin1=pad+60,lmargin2=pad+60,rmargin=pad)
-            self.root.after_idle(lambda:self.transcript.see('end'))
-        self.transcript.bind('<Configure>',margins,add='+')
+        self.workspace = ttk.Frame(self.chat_frame)
+        self.workspace.pack(fill='both', expand=True)
+        self.transcript = ChatCanvas(self.workspace, bg=self.bg, font=(FONT, -17), motion=self._motion_mode)
+        self.transcript.pack(fill='both', expand=True)
+        scroll = ttk.Scrollbar(self.workspace, command=self.transcript.scroll.scrollbar)
+        def scroll_changed(first, last):
+            if float(last)-float(first) < .9999:
+                scroll.place(relx=1, y=0, anchor='ne', relheight=1)
+                scroll.set(first, last)
+            else:
+                scroll.place_forget()
+        self.transcript.configure(yscrollcommand=scroll_changed)
+        for tag, color in [('assistant_name', ICE), ('user_name', MUTED)]:
+            self.transcript.tag_configure(tag, foreground=color, font=(FONT, -14, 'bold'))
+        self.transcript.tag_configure('assistant', foreground=INK)
+        self.transcript.tag_configure('user', foreground=INK)
+        self.transcript.tag_configure('bold', font=(FONT, -17, 'bold'))
+        mono = 'Consolas' if WINDOWS else 'Noto Sans Mono'
+        self.transcript.tag_configure('inline', font=(mono, -15), background=self.panel)
+        self.transcript.tag_configure('code', font=(mono, -15), background=self.surface)
+        self.transcript.tag_configure('welcome', font=(FONT, -32, 'bold'), foreground=INK)
+        self.transcript.tag_configure('welcome_hint', font=(FONT, -16), foreground=MUTED)
         self._reset_chat_view()
-        self.composer=ttk.Frame(self.chat_frame)
-        self.composer.pack(side='bottom',fill='x',pady=(16,0),before=self.workspace)
-        input_box=tk.Frame(self.composer,bg=self.panel,highlightbackground=LINE,highlightthickness=1)
-        input_box.pack(fill='x')
-        self.entry = ChatInput(input_box, height=2, width=20, wrap='word', bg=self.panel, fg=INK,
-                               insertbackground=INK, font=('Noto Sans', 13), relief='flat',
-                               highlightthickness=0, padx=14, pady=8)
-        self.entry.pack(fill='x')
-        self.entry.bind('<FocusIn>', lambda _: input_box.configure(highlightbackground=self.hud.accent))
-        self.entry.bind('<FocusOut>', lambda _: input_box.configure(highlightbackground=LINE))
+        self.composer = tk.Canvas(self.chat_frame, height=124, highlightthickness=0, bg=self.bg)
+        self.composer.pack(side='bottom', fill='x', pady=(16,0), before=self.workspace)
+        self._composer_shape = self.composer.create_image(0, 0, anchor='nw')
+        self.entry = ChatInput(self.composer, height=2, width=20, wrap='word', bg=self.panel, fg=INK,
+                               insertbackground=INK, font=(FONT, -17), relief='flat', undo=False,
+                               highlightthickness=0, borderwidth=0, padx=0, pady=1)
+        self.entry.place(x=21, y=15, relwidth=1, width=-42, height=53)
+        self.composer_hint = self._hint(self.entry, 'Scrivi a Quadria…', self.panel)
+        self.entry.bind('<FocusIn>', self._paint_composer)
+        self.entry.bind('<FocusOut>', self._paint_composer)
+        self.composer.bind('<Configure>', self._paint_composer)
         def enter(event):
             if event.state & 0x1:
                 return
             self.send()
             return 'break'
         self.entry.bind('<Return>', enter)
-        controls = ttk.Frame(self.composer)
-        controls.pack(fill='x', pady=(6, 0))
-        self.send_button = ttk.Button(controls, text='Invia', style='Primary.TButton', command=self.send)
-        self.send_button.pack(side='right')
-        self.stop_button = ttk.Button(controls, text='Interrompi', style='Compact.TButton', command=self._stop_task)
-        self.stop_button.pack(side='right', padx=6)
-        self.mic_button = ttk.Button(controls, text='Modalità vocale', style='Compact.TButton', command=self._toggle_voice)
-        self.mic_button.pack(side='right')
-        ttk.Label(controls, text='Maiusc+Invio · nuova riga', style='Hint.TLabel').pack(side='left')
+        self.entry.bind('<KP_Enter>', enter)
+        self.controls = controls = tk.Frame(self.composer, bg=self.panel)
+        controls.place(x=13, rely=1, y=-11, anchor='sw', relwidth=1, width=-26)
+        self.send_button = ttk.Button(controls, text='Invia', style='Send.TButton', command=self.send)
+        self._with_icon(self.send_button, 'send', BG, 19, 5).pack(side='right')
+        self.stop_button = ttk.Button(controls, text='Interrompi', style='Compose.TButton', command=self._stop_task)
+        self.mic_button = ttk.Button(controls, text='Modalità vocale', style='Compose.TButton', command=self._toggle_voice)
+        self._with_icon(self.mic_button, 'voice', ICE, 19).pack(side='left')
+        self.enter_hint = tk.Label(controls, text='Maiusc + Invio per andare a capo', bg=self.panel,
+                                   fg=MUTED, font=(FONT, -12))
+        self.enter_hint.pack(side='right', padx=14)
         self.approval_frame = tk.Frame(self.chat_frame, bg=self.panel, highlightbackground=AMBER, highlightthickness=2)
         self.approval_text = tk.StringVar()
         tk.Label(self.approval_frame, text='Il Guardiano richiede una decisione', bg=self.panel, fg=AMBER,
-                 font=('Noto Sans', 12, 'bold'), anchor='w').pack(fill='x', padx=16, pady=(12, 4))
+                 font=(FONT, 12, 'bold'), anchor='w').pack(fill='x', padx=16, pady=(12, 4))
         approval_summary = tk.Label(self.approval_frame, textvariable=self.approval_text, bg=self.panel, fg=INK,
                                    justify='left', anchor='w', wraplength=800)
         approval_summary.pack(fill='x', padx=16, pady=6)
         self.approval_frame.bind('<Configure>', lambda event: approval_summary.configure(wraplength=max(180,event.width-36)))
-        detail_frame = ttk.Frame(self.approval_frame)
+        detail_frame = ttk.Frame(self.approval_frame, style='Card.TFrame')
         detail_frame.pack(fill='x', padx=16)
         self.approval_details = tk.Text(detail_frame, height=3, wrap='word', bg=self.surface, fg=INK,
-                                        font=('Noto Sans', 10), state='disabled')
+                                        font=('Noto Sans Mono', 10), state='disabled', padx=8, pady=4,
+                                        relief='flat', highlightthickness=1, highlightbackground=LINE,
+                                        highlightcolor=AMBER)
         self.approval_details.pack(side='left', fill='x', expand=True)
         detail_scroll = ttk.Scrollbar(detail_frame, command=self.approval_details.yview)
         detail_scroll.pack(side='right', fill='y')
         self.approval_details.configure(yscrollcommand=detail_scroll.set)
-        decisions = ttk.Frame(self.approval_frame)
-        decisions.pack(fill='x', padx=16, pady=(4, 12))
+        decisions = ttk.Frame(self.approval_frame, style='Card.TFrame')
+        decisions.pack(fill='x', padx=16, pady=(10, 12))
         ttk.Button(decisions, text='Consenti', style='Primary.TButton', command=lambda: self._decide_tool(True)).pack(side='left', padx=(0, 8))
         ttk.Button(decisions, text='Annulla compito', command=lambda: self._decide_tool(False)).pack(side='left')
         self._update_telemetry()
+        self._update_host_readout(time.monotonic())
 
+
+    def _resize_core(self, event):
+        self._hud_pressed = None
+        self.core_canvas.configure(cursor='')
+        # Settle the chat layout immediately when returning from the voice
+        # workspace, before the next polling tick can move a pressed target.
+        if self.page == 'Conversazione' and not self.jarvis.voice_mode:
+            self._fit_instruments()
+        self.hud.resize(event.width, event.height)
+        if self.root.focus_get() == self.core_canvas:
+            self._focus_core()
+
+    def _clear_core(self, _=None):
+        self._hud_pressed = None
+        self.core_canvas.configure(cursor='')
+        self.hud.highlight(None)
+
+    def _point_core(self, event):
+        key = self.hud.action_at(event.x, event.y)
+        if bool(key) != bool(self.core_canvas.cget('cursor')):
+            self.core_canvas.configure(cursor='hand2' if key else '')
+        self.hud.highlight(key, bool(key and self._hud_pressed == key))
+        return key
+
+    def _press_core(self, event):
+        self._hud_pressed = self.hud.action_at(event.x, event.y)
+        if self._hud_pressed:
+            self._point_core(event)
+
+    def _release_core(self, event):
+        pressed = self._hud_pressed
+        self._hud_pressed = None
+        if pressed and self._point_core(event) == pressed:
+            self._open_core_action(pressed)
+
+    def _focus_core(self, _=None):
+        if self.hud.interactive and not self.hud.highlighted:
+            self.hud.highlight(next(iter(HUD_PAGES)))
+
+    def _key_core(self, event):
+        if not self.hud.interactive:
+            return
+        current = self.hud.highlighted
+        if event.keysym == 'Escape':
+            self.entry.focus_set()
+        elif event.keysym in ('Return', 'KP_Enter', 'space'):
+            if current:
+                self._open_core_action(current)
+        else:
+            keys = tuple(HUD_PAGES)
+            step = 1 if event.keysym in ('Right', 'Down') else -1
+            index = keys.index(current) if current else (-1 if step > 0 else 0)
+            self.hud.highlight(keys[(index + step) % len(keys)])
+        return 'break'
+
+    def _open_core_action(self, key):
+        if (self.page != 'Conversazione' or self.jarvis.role == 'locked'
+                or self.jarvis.voice_mode or not self.hud.interactive):
+            return
+        self._user_activity()
+        if self.jarvis.tool_approval_pending and key == 'guardiano':
+            # Inspecting the request never activates either decision button.
+            if WINDOWS:
+                # This path is entered only on a user click or key activation.
+                self.approval_details.focus_force()
+            else:
+                self.approval_details.focus_set()
+            self.approval_details.yview_moveto(0)
+            self.status.set('Richiesta in attesa. Leggi i dettagli prima di decidere.')
+            return
+        # Use the same role and task checks as navigation from the toolbar.
+        target = HUD_PAGES[key]
+        self.show(target)
+        if self.page == target:
+            self.nav[target].focus_set()
+
+    def _paint_composer(self, event=None):
+        box = self.composer
+        w, h = box.winfo_width(), box.winfo_height()
+        if w < 40 or h < 40:
+            return
+        color = mix(self.hud.accent, self.panel, .55) if self.root.focus_get() == self.entry else '#354056'
+        self._plate = plate(box, w, h, self.panel, color, 19, getattr(self, '_plate', None))
+        if self._plate:
+            box.itemconfigure(self._composer_shape, image=self._plate)
+        else:
+            box.configure(bg=self.panel, highlightthickness=1, highlightbackground=color)
 
     def _fit_instruments(self, _=None):
-        # The Guardian gets the vertical space first, including on compact windows.
-        height = self.chat_frame.winfo_height()
-        target = max(160, height - 165) if self.jarvis.voice_mode and not self.jarvis.tool_approval_pending else 132 if self.jarvis.tool_approval_pending else max(132, min(318, height - 336))
-        if int(self.core_canvas.cget('height')) != target:
-            self.core_canvas.configure(height=target)
+        h, w = self.chat_frame.winfo_height(), self.chat_frame.winfo_width()
+        if h < 80 or w < 120:
+            return
+        pending = self.jarvis.tool_approval_pending
+        voice = self.jarvis.voice_mode
+        welcome = self._welcome and not pending and not voice
+        shape = (w, h, pending, voice, welcome, self.composer.winfo_manager())
+        if shape == getattr(self, '_last_layout', None):
+            return
+        self._last_layout = shape
+        if voice:
+            self.instrument_stage.place_forget()
+            self.instrument_stage.pack(fill='both', expand=True)
+            return
+        if self.instrument_stage.winfo_manager() == 'pack':
+            self.instrument_stage.pack_forget()
+        # The welcome screen shares one background with the shortcut row.
+        # Its centre is occupied by the title and the actual text editor.
+        if welcome and h < 555:
+            target = max(100, min(196, h-250))
+            self.transcript.tag_configure('welcome', font=(FONT, -27, 'bold'))
+            self.hud.layout(target-44, target-21, False)
+            self.instrument_stage.place(x=0, y=0, relwidth=1, height=target)
+            self.workspace.pack_configure(pady=(target, 0))
+            if self.composer.winfo_manager():
+                self.composer.pack_configure(padx=max(4, (w-756)//2), pady=(8, 15))
+        elif welcome:
+            bottom = max(78, min(160, round((h-395)*.36)))
+            core = max(70, min(340, h-bottom-248))
+            top = max(0, h-bottom-core-239)//2
+            inset = max(4, (w-756)//2)
+            self.transcript.tag_configure('welcome', font=(FONT, -33, 'bold'))
+            self.hud.layout(core, h-bottom+44-2*top, False)
+            self.instrument_stage.place(x=0, y=top, relwidth=1, height=h-top)
+            self.workspace.pack_configure(pady=(top+core, 0))
+            if self.composer.winfo_manager():
+                self.composer.pack_configure(padx=inset, pady=(16, bottom+top))
+        else:
+            target = 64 if not pending or h >= 580 else 0
+            self.hud.layout(target, 0, True)
+            if target:
+                self.instrument_stage.place(x=0, y=0, relwidth=1, height=target)
+            else:
+                self.instrument_stage.place_forget()
+            self.workspace.pack_configure(pady=(target, 0))
+            if self.composer.winfo_manager():
+                self.composer.pack_configure(padx=max(4, (w-790)//2), pady=(12, 8))
+        timeout = inactivity_timeout(self.jarvis._cfg)
+        lock = self.tr('Blocco dopo ') + f'{timeout // 60} min' if timeout else self.tr('Blocco disattivato')
+        self.session_summary.set(lock if self.jarvis.session_user else self.tr('Accesso da configurare'))
 
-    def _draw_core(self, canvas, width, height, locked=False):
-        renderer = getattr(canvas, '_static_hud', None) or HudCore(canvas)
-        if renderer.background != self.bg:
-            renderer.set_theme('Blu ionico', background=self.bg)
+    def _draw_core(self, canvas, width, height):
+        renderer = getattr(canvas, '_signature', None)
+        if renderer is None:
+            renderer = AmbientCore(canvas, captions=False)
+            renderer.signature = True
+            renderer.set_theme(*theme_for(self.jarvis._cfg))
+            canvas._signature = renderer
+            self._login_core = renderer
         renderer.resize(width, height)
-        renderer.tick(time.monotonic(),'approval' if locked else 'idle','off')
-        canvas._static_hud=renderer
+        renderer.tick(time.monotonic(), 'idle', 'off')
 
 
     def _update_telemetry(self):
@@ -599,10 +1015,21 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         model=self.jarvis._effective_model
         suffix=(' · riserva di ' + preferred.upper() if used!=preferred else ' · fallback attivo') if self.jarvis._cfg.get('auto_fallback',True) and preferred!='ollama' else ''
         notice=getattr(self,'_route_notice',None)
-        self.route_text.set(notice or f'{used.upper()}  ·  {model}{suffix}')
+        route = notice or f'{used.upper()}  ·  {model}{suffix}'
+        label_width = self.toolbar.winfo_width()-self.archive_button.winfo_reqwidth()-455
+        if self.language_panel.winfo_manager():
+            label_width -= self.language_panel.winfo_reqwidth()+18
+        if (route, label_width) != getattr(self, '_route_display', None):
+            self._route_display = (route, label_width)
+            self.route_text.set(route)
+            cap = max(5, label_width//8)
+            text = route if len(route) <= cap else route[:cap-1]+'…'
+            self.route_label.configure(text=text + '  ▾')
         key_name=getattr(self.jarvis,'_effective_api_key_name',None)
         api='\nAPI: '+key_name if key_name else ''
-        self.telemetry.set(f'Preferito: {preferred}\nRisponde: {used}\nModello: {model}{api}\nRuolo: {self.jarvis.role}\nGuardiano attivo')
+        self.telemetry.set(self.tr('Preferito: ') + preferred + self.tr('\nRisponde: ') + used
+                           + self.tr('\nModello: ') + str(model) + api + self.tr('\nRuolo: ')
+                           + self.jarvis.role + self.tr('\nGuardiano attivo'))
 
 
     def _hud_state(self, now):
@@ -627,29 +1054,36 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         self._telemetry_at = now + 2
         load, memory = '—', '—'
         memory_percent = None
-        try:
-            load = f'{os.getloadavg()[0]:.2f}'
-        except OSError:
-            pass
-        try:
-            values = {}
-            for line in Path('/proc/meminfo').read_text().splitlines():
-                name, _, value = line.partition(':')
-                if name in {'MemTotal', 'MemAvailable'}:
-                    values[name] = int(value.split()[0])
-            if values['MemTotal'] > 0:
-                memory_percent = 100 * (1 - values['MemAvailable'] / values['MemTotal'])
-                memory = f"{memory_percent:.0f}%"
-        except (OSError, KeyError, ValueError):
-            pass
-        self.host_readout.set(f'Carico 1 min  {load}\nRAM in uso    {memory}')
+        if WINDOWS:
+            from windows_support import cpu_percent, memory_info
+            cpu, ram = cpu_percent(), memory_info()
+            if cpu is not None:
+                load = f'{cpu:.0f}%'
+            if ram and ram[0]:
+                memory_percent = 100 * (1 - ram[1] / ram[0])
+        else:
+            try:
+                load = f'{os.getloadavg()[0]:.2f}'
+                values = {}
+                for line in Path('/proc/meminfo').read_text().splitlines():
+                    name, _, value = line.partition(':')
+                    if name in {'MemTotal', 'MemAvailable'}:
+                        values[name] = int(value.split()[0])
+                if values['MemTotal'] > 0:
+                    memory_percent = 100 * (1 - values['MemAvailable'] / values['MemTotal'])
+            except (OSError, AttributeError, KeyError, ValueError):
+                pass
+        if memory_percent is not None:
+            memory = f"{memory_percent:.0f}%"
+        label = 'CPU' if WINDOWS else 'Carico'
+        self.host_readout.set(f'{self.tr(label)}  {load}     ·     RAM  {memory}')
         self.hud.update_telemetry(memory_percent)
         if memory_percent is None:
             self.ram_meter.pack_forget()
         else:
-            self.ram_meter.coords(self.ram_fill, 0, 0, 176 * memory_percent / 100, 5)
+            self.ram_meter.coords(self.ram_fill, 0, 0, (self.sidebar.winfo_reqwidth()-46) * memory_percent / 100, 4)
             if not self.ram_meter.winfo_manager():
-                self.ram_meter.pack(anchor='w', padx=12, pady=(5, 0))
+                self.ram_meter.pack(anchor='w', padx=5)
 
     def _animate_hud(self):
         if self.closed:
@@ -660,16 +1094,29 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         foreground = self.root.focus_displayof() is not None or self._desktop_visibility.active_pid==os.getpid()
         visible = self.page == 'Conversazione' and self.core_canvas.winfo_viewable() and self.root.state() != 'iconic' and not detached and foreground
         delay = 160
-        if visible:
+        if (self.page == 'Accesso' and foreground and mode == 'full'
+                and self._login_core and self._login_core.widget.winfo_viewable()):
+            self._login_core.tick(now)
+            delay = max(6, round(40-(time.monotonic()-now)*1000))
+        elif visible:
             state = self._hud_state(now)
             voice = self.jarvis._voice_input
             engine = self.jarvis._tts_engine
             level = (voice.capture_level if voice and state == 'listening' else
                      engine.playback_level if engine and state == 'speaking' else 0)
             self.hud.tick(now, state, mode, level)
+            if mode == 'full' and now-self._brand_time >= .032 and self.brand_label.winfo_viewable():
+                self._brand_time = now
+                dial = getattr(self.hud, 'dial', None)
+                palette = self.active_theme[4]
+                if dial and dial.has_clover:
+                    brand_mark(self.brand_label, dial.left, dial.right, dial.phase, dial.gain, dial.separation)
+                else:
+                    phase = dial.phase if dial else self.hud._phase*2
+                    brand_mark(self.brand_label, palette['left'], palette['right'], phase)
             self._update_host_readout(now)
             if mode == 'full':
-                budget = 17
+                budget = 17 if self.jarvis.voice_mode else 33
                 cost = (time.monotonic() - now) * 1000
                 delay = max(4, round(budget - cost))
             elif mode == 'reduced' and state == 'listening':
@@ -677,15 +1124,8 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         self.root.after(delay, self._animate_hud)
 
     def _background_palette(self):
-        color = self.jarvis._cfg.get('ui_background', BG)
-        if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color):
-            color = BG
-        channels = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
-        peak = max(channels)
-        if peak > 82:
-            color = '#%02X%02X%02X' % tuple(round(channel * 82 / peak) for channel in channels)
-        return (BG, PANEL, WHITE) if color.upper() == BG else (
-            color.upper(), mix('#839DB8', color, .09), mix('#839DB8', color, .14))
+        colors = colors_for(self.jarvis._cfg)
+        return colors['background'], colors['panel'], colors['sidebar']
 
     def _recolor_surfaces(self):
         previous = (self.bg, self.panel, self.surface)
@@ -693,183 +1133,115 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         if palette == previous:
             return
         self.bg, self.panel, self.surface = palette
-        replacements = dict(zip(previous, palette))
         pending = [self.root]
         while pending:
             widget = pending.pop()
             pending.extend(widget.winfo_children())
             options = widget.keys()
+            roles = getattr(widget, '_surface_roles', {})
             for option in ('background', 'activebackground', 'highlightbackground'):
                 if option in options:
-                    replacement = replacements.get(str(widget.cget(option)))
-                    if replacement:
-                        widget.configure(**{option: replacement})
+                    current = str(widget.cget(option))
+                    if current not in previous:
+                        continue
+                    index = roles.get(option)
+                    if index is None or previous[index] != current:
+                        index = previous.index(current)
+                    roles[option] = index
+                    widget._surface_roles = roles
+                    widget.configure(**{option: palette[index]})
         self.transcript.tag_configure('inline', background=self.panel)
         self.transcript.tag_configure('code', background=self.surface)
         self.transcript.configure(state='disabled')
         self._style()
 
     def _rounded_buttons(self, style, accent):
+        palette = (self.bg, self.panel, self.surface, accent)
+        if palette == getattr(self, '_button_palette', None):
+            return
         shades = {
-            'TButton': ('#253043', '#30405A', '#182638', self.panel),
+            'Nav.TButton': (self.bg, self.panel, mix(accent, self.bg, .115), self.bg),
+            'Subtle.TButton': (self.bg, self.panel, self.surface, self.bg),
+            'Side.TButton': (self.surface, mix(INK, self.surface, .08), LINE, self.surface),
+            'Archive.TButton': ('#20293B', '#2C3850', '#192034', self.surface),
+            'New.TButton': (mix(accent, self.surface, .125), mix(accent, self.surface, .2), LINE, LINE),
+            'Compose.TButton': (self.panel, mix(INK, self.panel, .08), LINE, self.panel),
+            'Send.TButton': (accent, mix('#FFFFFF', accent, .22), mix(accent, BG, .8), LINE),
+            'TButton': (mix(INK, self.panel, .10), mix(INK, self.panel, .17), mix(accent, self.panel, .14), self.panel),
             'Primary.TButton': (accent, mix('#FFFFFF', accent, .16), mix(accent, BG, .82), self.panel),
             'Settings.TButton': (self.panel, mix(INK, self.panel, .08), mix(INK, self.panel, .15), self.panel),
         }
         initialize = not hasattr(self, '_button_images')
         if initialize:
             self._button_images = {}
+        # ttk tiles the centre and the edges of a nine-slice image on every
+        # expose. Keep the 23px layout minimum, but avoid hundreds of tiny
+        # alpha copies per button when the settings panel scrolls.
+        width, height = 184, 54
         for name, colors in shades.items():
+            if name in ('Compose.TButton', 'Send.TButton', 'New.TButton', 'Side.TButton', 'Archive.TButton'):
+                base = self.panel if name in ('Compose.TButton', 'Send.TButton') else self.surface
+                style.map(name, background=[('disabled', base), ('!disabled', base)])
             if initialize:
-                images = [tk.PhotoImage(master=self.root, width=23, height=23) for _ in colors]
+                images = [tk.PhotoImage(master=self.root, width=width, height=height) for _ in colors]
                 self._button_images[name] = images
                 border = 'Jarvis.' + name + '.border'
                 style.element_create(border, 'image', images[0], ('disabled', images[3]),
                                      ('pressed', images[2]), ('selected', images[2]),
-                                     ('active', images[1]), border=10, padding=0, sticky='nsew')
+                                     ('active', images[1]), border=10, padding=0, sticky='nsew',
+                                     width=23, height=23)
                 style.layout(name, [(border, {'sticky': 'nsew', 'children': [
                     ('Button.focus', {'sticky': 'nsew', 'children': [
                         ('Button.padding', {'sticky': 'nsew', 'children': [
                             ('Button.label', {'sticky': 'nsew'})]})]})]})])
             for image, color in zip(self._button_images[name], colors):
-                for row in range(23):
-                    dy = max(0, 9 - row, row - 13)
+                if getattr(image, '_fill', None) == color:
+                    continue
+                image._fill = color
+                if plate(self.root, width, height, color, color, 9, image):
+                    continue
+                for row in range(height):
+                    dy = max(0, 9 - row, row - (height-10))
                     inset = 9 - math.isqrt(81 - dy * dy)
-                    image.put(color, to=(inset, row, 23 - inset, row + 1))
+                    image.put(color, to=(inset, row, width - inset, row + 1))
+        self._button_palette = palette
 
     def _apply_hud_theme(self):
         self._recolor_surfaces()
-        config = self.jarvis._cfg
-        self.hud.set_theme(config.get('hud_theme', 'Blu ionico'), config.get('hud_color'),
-                           config.get('hud_glow', 55), self.bg)
+        self.active_theme = theme_for(self.jarvis._cfg)
+        self.hud.set_theme(*self.active_theme)
         color = self.hud.accent
+        self.core_canvas.configure(highlightcolor=color, takefocus=self.hud.interactive, cursor='')
+        self._hud_pressed = None
+        self.transcript.tag_configure('assistant_name', foreground=color)
+        self.transcript.configure(state='disabled')
         style = ttk.Style(self.root)
         style.configure('Primary.TButton', focuscolor=color)
         style.map('Compact.TButton', foreground=[('disabled', MUTED), ('selected', color)])
         self._rounded_buttons(style, color)
         self.ram_meter.itemconfigure(self.ram_fill, fill=color)
+        style.map('Nav.TButton', foreground=[('disabled', MUTED), ('selected', color), ('active', INK)])
+        self._with_icon(self.new_chat_button, 'new', color, 19, 10)
+        self._with_icon(self.route_label, 'modello', color, 18)
+        self._with_icon(self.mic_button, 'voice', self.active_theme[4]['voice'], 19)
+        brand_mark(self.brand_label, color, self.active_theme[4]['right'])
+        self._with_icon(self.host_label, 'activity', color)
+        self.transcript.accent = color
+        style.map('Recent.Treeview', background=[('selected', mix(color, self.surface, .14))])
+        style.map('TEntry', bordercolor=[('focus', color)])
+        style.configure('Prism.Horizontal.TScale', background=color, troughcolor=self.surface)
+        style.map('Card.TRadiobutton', indicatorbackground=[('selected', color)])
+        self._paint_composer()
 
     def _appearance(self):
-        self.title('Aspetto', 'Scegli i colori del nucleo, gli accenti dell’interfaccia e la quantità di movimento.')
-        current = self.jarvis._cfg.get('hud_theme', 'Blu ionico')
-        theme = tk.StringVar(value=current if current in HUD_THEMES or current == 'Personalizzato' else 'Blu ionico')
-        custom_color = self.jarvis._cfg.get('hud_color', '#68DBFF')
-        background = self.bg
-        target = tk.StringVar(value='Nucleo')
-        if not isinstance(custom_color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', custom_color):
-            custom_color = '#68DBFF'
-        glow_value = self.jarvis._cfg.get('hud_glow', 55)
-        glow = tk.DoubleVar(value=max(0, min(100, glow_value)) if isinstance(glow_value, (int, float)) else 55)
-        colors = self._settings_section('Tema colore', 'Le richieste del Guardiano restano ambra e gli errori restano rossi.')
-        choices = ttk.Frame(colors, style='Card.TFrame')
-        choices.pack(fill='x', pady=(0, 12))
-        for index, (name, (accent, _, _)) in enumerate(HUD_THEMES.items()):
-            row = ttk.Frame(choices, style='Card.TFrame')
-            row.grid(row=index // 3, column=index % 3, sticky='w', padx=(0, 12))
-            tk.Frame(row, width=12, height=12, bg=accent).pack(side='left', padx=(0, 5))
-            ttk.Radiobutton(row, text=name, variable=theme, value=name,
-                            style='Card.TRadiobutton').pack(side='left', pady=4)
-        ttk.Radiobutton(choices, text='Personalizzato', variable=theme, value='Personalizzato',
-                        style='Card.TRadiobutton').grid(row=1, column=1, sticky='w')
-
-        ttk.Radiobutton(choices, text='Nucleo', variable=target, value='Nucleo',
-                        style='Card.TRadiobutton').grid(row=0, column=3, sticky='w')
-        ttk.Radiobutton(choices, text='Sfondo app', variable=target, value='Sfondo app',
-                        style='Card.TRadiobutton').grid(row=1, column=3, sticky='w')
-        studio = ttk.Frame(colors, style='Card.TFrame')
-        studio.pack(fill='x')
-        spectrum = ttk.Frame(studio, style='Card.TFrame')
-        spectrum.pack(side='left', anchor='n', padx=(0, 14))
-        controls = ttk.Frame(studio, style='Card.TFrame')
-        controls.pack(side='left', fill='both', expand=True)
-        preview_canvas = tk.Canvas(controls, bg=self.bg, height=82, width=150,
-                                   highlightthickness=1, highlightbackground=LINE)
-        preview_canvas.pack(fill='x')
-        preview = HudCore(preview_canvas)
-        preview_canvas.bind('<Configure>', lambda e: preview.resize(e.width, e.height))
-        brightness = tk.DoubleVar(value=100)
-        swatch = tk.Label(spectrum, bg=self.panel, fg=INK, font=('Noto Sans Mono', 9))
-        hue, saturation = 0.0, 0.0
-
-        def refresh():
-            preview.set_theme(theme.get(), custom_color, glow.get(), background)
-            selected = background if target.get() == 'Sfondo app' else HUD_THEMES.get(theme.get(), (custom_color,))[0]
-            swatch.configure(text=selected, fg=INK)
-            light_label.configure(text=f'Luminosità  {round(brightness.get())}%')
-            glow_label.configure(text=f'Alone e ombre  {round(glow.get())}%')
-
-        def pick_color():
-            nonlocal custom_color, background
-            selected = wheel.hex_color(hue, saturation, brightness.get() / 100)
-            if target.get() == 'Sfondo app':
-                background = selected
-                refresh()
-                return
-            custom_color = selected
-            if theme.get() != 'Personalizzato':
-                theme.set('Personalizzato')
-            else:
-                refresh()
-
-        def choose(h, s):
-            nonlocal hue, saturation
-            hue, saturation = h, s
-            pick_color()
-
-        wheel = PrismWheel(spectrum, choose)
-        wheel.configure(background=self.panel)
-        wheel.pack()
-        swatch.pack(pady=(4, 0))
-        light_label = ttk.Label(controls, style='Card.TLabel')
-        light_label.pack(anchor='w', pady=(5, 0))
-        light_scale = ttk.Scale(controls, from_=25, to=100, variable=brightness, style='Prism.Horizontal.TScale',
-                                command=lambda _: pick_color())
-        light_scale.pack(fill='x')
-        glow_label = ttk.Label(controls, style='Card.TLabel')
-        glow_label.pack(anchor='w', pady=(4, 0))
-        ttk.Scale(controls, from_=0, to=100, variable=glow, style='Prism.Horizontal.TScale',
-                  command=lambda _: refresh()).pack(fill='x')
-
-        def theme_changed(*_):
-            nonlocal hue, saturation
-            for_background = target.get() == 'Sfondo app'
-            selected = background if for_background else HUD_THEMES.get(theme.get(), (custom_color,))[0]
-            light_scale.configure(from_=2 if for_background else 25, to=32 if for_background else 100)
-            channels = (int(selected[i:i + 2], 16) / 255 for i in (1, 3, 5))
-            hue, saturation, value = colorsys.rgb_to_hsv(*channels)
-            brightness.set(round(value * 100))
-            wheel.show_position(hue, saturation)
-            refresh()
-
-        theme.trace_add('write', theme_changed)
-        target.trace_add('write', theme_changed)
-        theme_changed()
-        mode = tk.StringVar(value=self.jarvis._cfg.get('motion', 'full'))
-        motion=self._settings_section('Movimento del nucleo','Le animazioni si sospendono quando cambi pagina o minimizzi la finestra.')
-        for value, label, description in [
-            ('full', 'Animazioni JARVIS', 'Il campo e i nodi si muovono in base all’attività corrente.'),
-            ('reduced', 'Movimento ridotto', 'Mantiene gli stati e il segnale del microfono, con geometria altrimenti ferma.'),
-            ('off', 'Animazioni disattivate', 'Nucleo statico con etichette e colori di stato.')]:
-            ttk.Radiobutton(motion, text=label, variable=mode, value=value,style='Card.TRadiobutton').pack(anchor='w', pady=(12, 4))
-            hint=tk.Label(motion,text=description,bg=self.panel,fg=MUTED,font=('Noto Sans',10),justify='left',anchor='w',wraplength=650)
-            hint.pack(fill='x',padx=(24,0),pady=(0,12))
-            hint.bind('<Configure>',lambda e,w=hint:w.configure(wraplength=max(150,e.width)))
-        def save():
-            updates = {'motion': mode.get(), 'hud_theme': theme.get(),
-                       'hud_color': custom_color, 'hud_glow': round(glow.get()), 'ui_background': background}
-            def write():
-                self.jarvis.settings.save(updates=updates)
-            def applied(_):
-                self._apply_hud_theme()
-                self._saved()
-            self.submit(write, applied)
-        ttk.Button(self.content, text='Salva aspetto', style='Primary.TButton', command=save).pack(
-            before=colors.master, anchor='e', pady=(0, 10))
+        from appearance_ui import Appearance
+        self.appearance = Appearance(self, PrismWheel)
 
     def _show_activity(self):
         window = tk.Toplevel(self.root)
-        window.title('Attività JARVIS')
+        window.title(self.tr('Attività Quadria'))
         window.geometry('760x440')
-        output = tk.Text(window, bg=self.surface, fg=INK, wrap='word', font=('Noto Sans', 11), padx=18, pady=16)
+        output = tk.Text(window, bg=self.surface, fg=INK, wrap='word', font=(FONT, 11), padx=18, pady=16)
         output.pack(fill='both', expand=True)
         output.insert('end', self.telemetry.get() + '\n\n' + ('\n'.join(self.activity_entries) or 'Nessuno strumento eseguito in questa sessione.'))
         output.configure(state='disabled')
@@ -888,14 +1260,16 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             self.composer.pack(side='bottom', fill='x', pady=(20, 0), before=self.workspace)
         self.submit(lambda: self.jarvis.resume_pending_tool(approved, admin_pin=pin), self._answer)
 
+    def _motion_mode(self):
+        return self.jarvis._cfg.get('motion', 'full')
+
     def _scroll_settings(self, event):
         canvas = getattr(self, '_settings_canvas', None)
         if self.page in {'Conversazione', 'Accesso'} or not canvas or not canvas.winfo_exists():
             return
-        if isinstance(event.widget, (tk.Text, ttk.Treeview)):
+        if isinstance(event.widget, (tk.Text, tk.Listbox, ttk.Treeview, ttk.Combobox, ttk.Spinbox)):
             return
-        direction = -1 if getattr(event, 'num', None) == 4 or getattr(event, 'delta', 0) > 0 else 1
-        canvas.yview_scroll(direction * 3, 'units')
+        return canvas.scroll.wheel(event)
 
     def _stop_task(self):
         self._interrupt_speech()
@@ -906,12 +1280,15 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             self.status.set('Interruzione richiesta · annullamento della richiesta in corso…')
 
     def append(self, speaker, message, persist=True):
+        if speaker == 'JARVIS':
+            speaker = 'Quadria'
         if persist and self.jarvis.role!='locked':self.jarvis.record_chat_message(speaker,message)
         self._view_chat_id=self.jarvis._chat_id
         self.transcript.configure(state='normal')
         user=speaker=='Tu'
-        if user and self._welcome:
+        if self._welcome:
             self.transcript.delete('1.0','end');self._welcome=False
+            self._fit_instruments()
         self.transcript.insert('end',speaker+'\n','user_name' if user else 'assistant_name')
         body='user' if user else 'assistant'
         for part in re.split(r'(```[\s\S]*?```)',str(message)):
@@ -925,7 +1302,9 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                     elif token.startswith('`') and token.endswith('`'):
                         self.transcript.insert('end',token[1:-1],(body,'inline'))
                     else:self.transcript.insert('end',token,(body,))
-        self.transcript.insert('end','\n\n');self.transcript.configure(state='disabled');self.transcript.see('end')
+        self.transcript.insert('end','\n\n')
+        self.transcript.configure(state='disabled')
+        self.transcript.see('end')
 
 
     def submit(self, function, callback=None, *, listening=False):
@@ -983,6 +1362,8 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         chats_changed=False
         while not self.jarvis.events.empty():
             event = self.jarvis.events.get()
+            if self.jarvis.role == 'locked':
+                continue
             if isinstance(event, dict) and event.get('type') == 'tool_activity':
                 self._work_state = 'executing' if event.get('status') == 'running' else 'working'
                 if event.get('status') == 'error':
@@ -1024,6 +1405,9 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                 self.activity_entries.append(event['message'])
             elif event=='discord_start':
                 if self.jarvis.execution_role=='admin':self.jarvis.discord_service().start()
+            elif isinstance(event, dict) and event.get('type') == 'speech_hardware':
+                self.activity_entries.append(event['message'])
+                self.activity_text.set(event['message'])
             elif isinstance(event, dict) and event.get('type') == 'voice_stage':
                 if event['status'] == 'recognizing':
                     self._listening = False
@@ -1074,22 +1458,32 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         if self.page=='Conversazione':
             self._fit_instruments()
         self._update_chat_actions()
-        if not self.busy and not pending and self.jarvis._agent_cancel.is_set():
+        if self.jarvis.role != 'locked' and not self.busy and not pending and self.jarvis._agent_cancel.is_set():
             self._route_notice=None
             self.activity_text.set('Compito interrotto su richiesta')
         state = 'disabled' if self.busy or pending else 'normal'
-        self.send_button.configure(state=state)
-        self.entry.configure(state='disabled' if pending else 'normal')
-        self.mic_button.configure(state=state)
+        for control, desired in ((self.send_button, state), (self.mic_button, state),
+                                 (self.entry, 'disabled' if pending else 'normal')):
+            if str(control.cget('state')) != desired:
+                control.configure(state=desired)
         speech_busy = bool(self.jarvis._tts_engine and self.jarvis._tts_engine.is_busy)
-        self.voice_stop_button.state(['!disabled'] if speech_busy else ['disabled'])
-        self.stop_button.configure(state='normal' if self.busy or pending or speech_busy else 'disabled')
+        if self.voice_stop_button.instate(['disabled']) == speech_busy:
+            self.voice_stop_button.state(['!disabled'] if speech_busy else ['disabled'])
+        if self.busy or pending or speech_busy:
+            if not self.stop_button.winfo_manager():
+                self.enter_hint.pack_forget()
+                self.stop_button.pack(side='right', padx=2, after=self.send_button)
+        elif self.stop_button.winfo_manager():
+            self.stop_button.pack_forget()
+            self.enter_hint.pack(side='right', padx=14)
         self._update_telemetry()
         if self.busy:
             elapsed=int(time.monotonic()-getattr(self,'_operation_started',time.monotonic()))
-            self.status.set(f"{'Ascolto' if self._listening else 'Elaborazione in corso'} · {elapsed} s")
+            message = self.tr('Ascolto' if self._listening else 'Elaborazione in corso') + f' · {elapsed} s'
             if self.jarvis.voice_mode and self.jarvis.voice_sleeping:
-                self.status.set('Standby · di’ «hey JARVIS» per risvegliarmi')
+                message = 'Standby · di’ «Ehi Quadria» per risvegliarmi'
+            if self.status.get() != message:
+                self.status.set(message)
             if self.jarvis._agent_cancel.is_set():self.status.set('Annullamento della richiesta in corso…')
             wait=getattr(self,'_provider_wait',None)
             if wait and wait['until']>time.monotonic() and not self.jarvis._agent_cancel.is_set():
@@ -1116,9 +1510,21 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         self.submit(lambda: self.jarvis.process(text,cancel_event=cancel_event), self._answer)
 
     def _answer(self, answer):
+        if self.jarvis.role == 'locked':
+            return
+        epoch = self.jarvis._session_epoch
+
+        def consent(title, description):
+            decision = messagebox.askyesno(title, description, parent=self.root)
+            # A modal dialog runs a nested Tk loop, including the idle timer.
+            if epoch != self.jarvis._session_epoch:
+                return None
+            return decision
+
         if answer.startswith(('Risposta non disponibile:', 'Errore provider')):
             self._hud_error_until = time.monotonic() + 3
-        if answer.startswith('__AGENT_CONFIRM__'):
+        is_request = isinstance(answer, ApprovalRequest)
+        if is_request and answer.startswith('__AGENT_CONFIRM__'):
             call = json.loads(answer.removeprefix('__AGENT_CONFIRM__'))
             arguments = call['arguments']
             target = arguments.get('path') or arguments.get('destination') or arguments.get('server') or ''
@@ -1131,10 +1537,11 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             def compact(value,limit=100):
                 value=str(value).replace('\n',' ')
                 return value if len(value)<=limit else value[:limit//2]+' … '+value[-limit//2:]
-            if arguments.get('source'):summary+='\nOrigine: '+compact(arguments['source'])
-            if target:summary+='\nDestinazione: '+compact(target)
+            summary = self.tr(summary)
+            if arguments.get('source'):summary+=self.tr('\nOrigine: ')+compact(arguments['source'])
+            if target:summary+=self.tr('\nDestinazione: ')+compact(target)
             if arguments.get('command'):
-                summary+='\nComando: '+compact(arguments['command'],130)+'\nDirectory: '+compact(call['cwd'])
+                summary+=self.tr('\nComando: ')+compact(arguments['command'],130)+self.tr('\nDirectory: ')+compact(call['cwd'])
             self.approval_text.set(summary)
             self.approval_details.configure(state='normal')
             self.approval_details.delete('1.0', 'end')
@@ -1146,11 +1553,13 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             self.status.set('Compito sospeso: scegli Consenti oppure Annulla compito.')
             self.show('Conversazione')
             return
-        if answer.startswith('__VOICE_CONFIRM__'):
+        if is_request and answer.startswith('__VOICE_CONFIRM__'):
             request = json.loads(answer.removeprefix('__VOICE_CONFIRM__'))
             pin = self._ask_credential(admin=True, context=json.dumps(request, ensure_ascii=False))
+            if epoch != self.jarvis._session_epoch:
+                return
             if pin is None:
-                self.append('JARVIS', 'Operazione annullata.')
+                self.append('Quadria', self.tr('Operazione annullata.'))
                 return
             def execute_once():
                 with self.jarvis.voice_admin_operation(pin):
@@ -1159,29 +1568,35 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                     return self.jarvis._execute(request['command'], confirmed=True)
             self.submit(execute_once, self._answer)
             return
-        if answer.startswith('__NEEDS_CONFIRM__'):
+        if is_request and answer.startswith('__NEEDS_CONFIRM__'):
             command = answer.removeprefix('__NEEDS_CONFIRM__')
-            if messagebox.askyesno('Esecuzione comando', 'Eseguire questo comando?\n\n' + command, parent=self.root):
+            approved = consent(self.tr('Esecuzione comando'), self.tr('Eseguire questo comando?\n\n') + command)
+            if approved is None:
+                return
+            if approved:
                 self.submit(lambda: self.jarvis._execute(command, confirmed=True), self._answer)
             else:
-                self.append('JARVIS', 'Comando annullato.')
+                self.append('Quadria', self.tr('Comando annullato.'))
             return
-        if answer.startswith('__REMOTE_CONFIRM__'):
+        if is_request and answer.startswith('__REMOTE_CONFIRM__'):
             call = json.loads(answer.removeprefix('__REMOTE_CONFIRM__'))
             prompt = f"Host SSH: {call['host']}\n\nComando:\n{call['command']}"
-            if messagebox.askyesno('Esecuzione via SSH', prompt, parent=self.root):
+            approved = consent(self.tr('Esecuzione via SSH'), prompt)
+            if approved is None:
+                return
+            if approved:
                 self.submit(lambda: self.jarvis._execute_remote(**call, confirmed=True), self._answer)
             else:
-                self.append('JARVIS', 'Comando remoto annullato.')
+                self.append('Quadria', self.tr('Comando remoto annullato.'))
             return
-        if answer.startswith('__MCP_CONFIRM__'):
+        if is_request and answer.startswith('__MCP_CONFIRM__'):
             call = json.loads(answer.removeprefix('__MCP_CONFIRM__'))
-            if messagebox.askyesno('Strumento MCP', 'Eseguire questa chiamata?\n\n' + json.dumps(call, ensure_ascii=False, indent=2), parent=self.root):
+            if consent(self.tr('Strumento MCP'), self.tr('Eseguire questa chiamata?\n\n') + json.dumps(call, ensure_ascii=False, indent=2)):
                 self.submit(lambda: self.jarvis.mcp_client(call['server']).call(call['tool'], call['arguments']),
                             lambda result: self.append('MCP', json.dumps(result, ensure_ascii=False, indent=2)))
             return
         if answer:
-            self.append('JARVIS', answer)
+            self.append('Quadria', answer)
             if (self.jarvis._cfg['tts'] or self.jarvis.voice_mode) and not self.jarvis.voice_sleeping:
                 self.submit(lambda: self.jarvis._tts_say(answer))
 
@@ -1190,7 +1605,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             self.status.set('Completa o interrompi il compito attivo prima di usare il microfono.')
             return
         if not self.jarvis._cfg['stt']:
-            messagebox.showinfo('Microfono', 'Abilita il riconoscimento nelle impostazioni Voce.', parent=self.root)
+            messagebox.showinfo(self.tr('Microfono'), self.tr('Abilita il riconoscimento nelle impostazioni Voce.'), parent=self.root)
             return
         self.submit(self.jarvis.listen_once, lambda text: self.send(text) if text else self.status.set('Nessuna voce riconosciuta'),
                     listening=True)
@@ -1229,8 +1644,10 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         host=tk.StringVar(value=cfg['ollama_host'])
         hf,hw=self._settings_field(body,'Server Ollama',host)
         hf.grid(row=1,column=0,columnspan=2,sticky='ew',pady=(0,18))
-        language=tk.StringVar(value=cfg['lang'])
-        lf,lw=self._settings_field(body,'Lingua delle risposte',language,['it','en','fr','de','es','pt','nl','ru','bg','lb'])
+        from voice_commands import SPEECH_LANGUAGES
+        languages = {name: code for code, name in SPEECH_LANGUAGES.items() if code}
+        language = tk.StringVar(value=SPEECH_LANGUAGES.get(cfg['lang'], cfg['lang']))
+        lf,lw=self._settings_field(body,'Lingua delle risposte',language,list(languages))
         lf.grid(row=2,column=0,sticky='ew',padx=(0,10),pady=(0,18))
         thinking=tk.BooleanVar(value=cfg.get('nvidia_thinking',False))
         thinking_widget=ttk.Checkbutton(body,text='Ragionamento approfondito',variable=thinking,style='Card.TCheckbutton')
@@ -1239,8 +1656,8 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         ttk.Button(buttons,text='Salva modifiche',style='Primary.TButton',command=lambda:save()).pack(side='left',padx=(0,8))
         ttk.Button(buttons,text='Verifica chat',command=lambda:verify()).pack(side='left',padx=(0,8))
         ttk.Button(buttons,text='Carica modelli',command=lambda:load_models()).pack(side='left')
-        result_var=tk.StringVar(value='La verifica usa un messaggio di prova, senza file o dati del PC.')
-        result_label=tk.Label(body,textvariable=result_var,bg=self.panel,fg=MUTED,font=('Noto Sans',10),wraplength=760,justify='left',anchor='w')
+        result_var=self.tr.var('La verifica usa un messaggio di prova, senza file o dati del PC.')
+        result_label=tk.Label(body,textvariable=result_var,bg=self.panel,fg=MUTED,font=(FONT,10),wraplength=760,justify='left',anchor='w')
         result_label.grid(row=4,column=0,columnspan=2,sticky='ew',pady=(4,0))
         result_label.bind('<Configure>',lambda e:result_label.configure(wraplength=max(150,e.width)))
         self._api_keys_panel(provider,model)
@@ -1254,7 +1671,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         local_model=tk.StringVar(value=cfg.get('provider_models',{}).get('ollama',''))
         local_frame,local_widget=self._settings_field(fallback_body,'Modello locale di riserva · vuoto = scoperta automatica',local_model)
         local_frame.pack(fill='x')
-        explanation=tk.Label(fallback_body,text='Il provider successivo riceve il contesto necessario a continuare la richiesta. I modelli locali già installati vengono verificati; nessun download automatico.',bg=self.panel,fg=MUTED,font=('Noto Sans',10),wraplength=760,justify='left',anchor='w')
+        explanation=tk.Label(fallback_body,text='Il provider successivo riceve il contesto necessario a continuare la richiesta. I modelli locali già installati vengono verificati; nessun download automatico.',bg=self.panel,fg=MUTED,font=(FONT,10),wraplength=760,justify='left',anchor='w')
         explanation.pack(fill='x',pady=(14,12))
         explanation.bind('<Configure>',lambda e:explanation.configure(wraplength=max(150,e.width)))
         row=tk.Frame(fallback_body,bg=self.panel);row.pack(fill='x')
@@ -1293,7 +1710,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             if not m or (p=='ollama' and not address.startswith(('http://','https://'))):
                 show_result('Scegli un modello e un indirizzo locale valido.');return
             values={name:var.get() for name,var in fields.items() if var.get()!=original_services[name]}
-            lang=language.get();fall=fallback.get();small=small_fallback.get();start=autostart.get();local=local_model.get().strip()
+            lang=languages.get(language.get(),cfg['lang']);fall=fallback.get();small=small_fallback.get();start=autostart.get();local=local_model.get().strip()
             try:seconds=int(timeout.get());assert 60<=seconds<=900
             except (ValueError,AssertionError):show_result('Scegli un tempo Ollama tra 60 e 900 secondi.');return
             try:quota_wait=int(groq_wait.get());assert 0<=quota_wait<=120
@@ -1304,7 +1721,11 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                 if local:cfg.setdefault('provider_models',{})['ollama']=local
                 elif p!='ollama':cfg.setdefault('provider_models',{}).pop('ollama',None)
                 self.jarvis.settings.save()
-            self.submit(write,lambda _:(show_result('Impostazioni salvate. Il fallback è pronto per la prossima richiesta.'),self._saved()))
+            def saved(_):
+                original_services.update(values)
+                show_result('Impostazioni salvate. Il fallback è pronto per la prossima richiesta.')
+                self._saved()
+            self.submit(write, saved)
         def verify():
             p,m,key,address,think=captured()
             self.submit(lambda:self.jarvis.probe_provider(p,m,key,address,think),show_result)
@@ -1326,7 +1747,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
     def _api_keys_panel(self,provider,active_model):
         body=self._settings_section('API multiple','Aggiungi chiavi di altri account per lo stesso provider. Il cambio API conserva modello, strumenti e compito.')
         primary=tk.BooleanVar(value=True);name=tk.StringVar();value=tk.StringVar();models=tk.StringVar();enabled=tk.BooleanVar(value=True)
-        message=tk.StringVar();selected=[None];loading=[False]
+        message=self.tr.var();selected=[None];loading=[False]
         primary_button=ttk.Checkbutton(body,text='Usa la chiave principale prima di questo elenco',variable=primary,style='Card.TCheckbutton')
         primary_button.pack(anchor='w',pady=(0,12))
         table_frame=tk.Frame(body,bg=self.panel);table_frame.pack(fill='x',pady=(0,14))
@@ -1343,9 +1764,9 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         actions=tk.Frame(body,bg=self.panel);actions.pack(fill='x')
         for i in range(3):actions.columnconfigure(i,weight=1)
         buttons={}
-        status=tk.Label(body,textvariable=message,bg=self.panel,fg=MUTED,font=('Noto Sans',10),justify='left',anchor='w',wraplength=700)
+        status=tk.Label(body,textvariable=message,bg=self.panel,fg=MUTED,font=(FONT,10),justify='left',anchor='w',wraplength=700)
         status.pack(fill='x',pady=(12,0));status.bind('<Configure>',lambda e:status.configure(wraplength=max(140,e.width)))
-        tip=tk.Label(body,text='Groq condivide le quote fra chiavi della stessa organizzazione. Per ogni chiave viene rispettata l’attesa comunicata dal servizio.',bg=self.panel,fg=MUTED,font=('Noto Sans',9),justify='left',anchor='w',wraplength=700)
+        tip=tk.Label(body,text='Groq condivide le quote fra chiavi della stessa organizzazione. Per ogni chiave viene rispettata l’attesa comunicata dal servizio.',bg=self.panel,fg=MUTED,font=(FONT,9),justify='left',anchor='w',wraplength=700)
         tip.pack(fill='x',pady=(10,0));tip.bind('<Configure>',lambda e:tip.configure(wraplength=max(140,e.width)))
         def set_message(text):
             if status.winfo_exists():message.set(str(text))
@@ -1362,7 +1783,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             if remote:
                 for item in self.jarvis.api_key_entries(p):
                     state='Abilitata' if item['enabled'] and item['configured'] else ('Disabilitata' if not item['enabled'] else 'Senza chiave')
-                    table.insert('', 'end',iid=item['id'],values=(item['name'],', '.join(item['models']) or 'Tutti',state))
+                    table.insert('', 'end',iid=item['id'],values=(item['name'],', '.join(item['models']) or self.tr('Tutti'),self.tr(state)))
                 message.set('Chiavi provate in ordine dall’alto. Le modifiche qui si salvano con i pulsanti della sezione.')
             else:message.set('Ollama usa il server locale e non richiede chiavi API.')
             loading[0]=False
@@ -1438,20 +1859,20 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         def send():
             to, title, text = recipient.get().strip(), subject.get().strip(), body.get().strip()
             if not to or not title or not text:
-                messagebox.showerror('Email', 'Completa destinatario, oggetto e messaggio.', parent=self.root)
+                messagebox.showerror('Email', self.tr('Completa destinatario, oggetto e messaggio.'), parent=self.root)
                 return
             prompt = f'Inviare questa email?\n\nA: {to}\nOggetto: {title}\n\n{text}'
-            if messagebox.askyesno('Conferma invio', prompt, parent=self.root):
+            if messagebox.askyesno(self.tr('Conferma invio'), prompt, parent=self.root):
                 self.submit(lambda: self.jarvis.email_action('email_send', to, title, text), show_result)
         ttk.Button(self.content, text='Invia email…', command=send).pack(anchor='w', pady=12)
 
     def _add_variable(self):
-        name = simpledialog.askstring('Servizio', 'Nome della variabile, per esempio SERVICE_API_KEY:', parent=self.root)
+        name = simpledialog.askstring(self.tr('Servizio'), self.tr('Nome della variabile, per esempio SERVICE_API_KEY:'), parent=self.root)
         if not name:
             return
-        value = simpledialog.askstring('Servizio', 'Valore:', show='●', parent=self.root)
+        value = simpledialog.askstring(self.tr('Servizio'), self.tr('Valore:'), show='●', parent=self.root)
         if value is not None:
-            self.submit(lambda: self.jarvis.settings.save_secrets({name: value}), lambda _: self.show('Servizi'))
+            self.submit(lambda: self.jarvis.settings.save_secrets({name: value}), lambda _: self._refresh_page('Servizi'))
 
     def _profiles(self):
         self.title('Personalizzazione', 'Scegli uno stile di risposta e aggiungi le tue istruzioni al profilo.')
@@ -1461,11 +1882,13 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         selected = self.field(self.content, 'Profilo', cfg['active_profile'], options=list(cfg['profiles']))
         name = self.field(self.content, 'Nome', self.jarvis.settings.profile()['name'])
         initial_tone = self.jarvis.settings.profile().get('tone', 'Bilanciato')
-        tone = self.field(self.content, 'Stile delle risposte',
-                          initial_tone if initial_tone in RESPONSE_TONES else 'Bilanciato',
-                          options=list(RESPONSE_TONES))
+        tone = tk.StringVar(value=initial_tone if initial_tone in RESPONSE_TONES else 'Bilanciato')
+        ttk.Label(self.content, text='Stile delle risposte').pack(anchor='w', pady=(10, 4))
+        tone_box = ttk.Combobox(self.content, state='readonly')
+        self.tr.choices(tone_box, tone, RESPONSE_TONES)
+        tone_box.pack(fill='x', padx=(0, 12))
         ttk.Label(self.content, text='Istruzioni personalizzate').pack(anchor='w', pady=(14, 6))
-        persona = tk.Text(self.content, height=5, wrap='word', bg=self.surface, fg=INK, insertbackground=ACCENT, relief='flat', font=('Noto Sans', 11), padx=12, pady=10)
+        persona = tk.Text(self.content, height=5, wrap='word', bg=self.surface, fg=INK, insertbackground=ACCENT, relief='flat', font=(FONT, 11), padx=12, pady=10)
         persona.pack(fill='x')
         persona.insert('1.0', self.jarvis.settings.profile().get('personality', ''))
         def load(*_):
@@ -1488,22 +1911,22 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                 self.jarvis.settings.save(updates={'profiles': profiles, 'active_profile': key})
             self.submit(write, self._saved)
         def add():
-            key = simpledialog.askstring('Nuovo profilo', 'Nome del profilo:', parent=self.root)
+            key = simpledialog.askstring(self.tr('Nuovo profilo'), self.tr('Nome del profilo:'), parent=self.root)
             if key and key not in cfg['profiles']:
                 def write():
                     cfg['profiles'][key] = {'name': key, 'personality': ''}
                     self.jarvis.settings.save()
-                self.submit(write, lambda _: self.show('Profili'))
+                self.submit(write, lambda _: self._refresh_page('Profili'))
         def delete():
             key = selected.get()
-            if len(cfg['profiles']) == 1 or not messagebox.askyesno('Elimina profilo', 'Eliminare ' + key + '?', parent=self.root):
+            if len(cfg['profiles']) == 1 or not messagebox.askyesno(self.tr('Elimina profilo'), self.tr('Eliminare ') + key + '?', parent=self.root):
                 return
             def write():
                 del cfg['profiles'][key]
                 if cfg['active_profile'] == key:
                     cfg['active_profile'] = next(iter(cfg['profiles']))
                 self.jarvis.settings.save()
-            self.submit(write, lambda _: self.show('Profili'))
+            self.submit(write, lambda _: self._refresh_page('Profili'))
         ttk.Button(actions, text='Salva e usa profilo', style='Primary.TButton',
                    command=save).pack(side='right')
         for label, fn in [('Nuovo profilo', add), ('Elimina', delete)]:
@@ -1516,11 +1939,11 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
     def _users(self):
         self.jarvis.require_admin()
         window = tk.Toplevel(self.root)
-        window.title('Utenti e PIN')
+        window.title(self.tr('Utenti e PIN'))
         window.geometry('540x430')
         frame = ttk.Frame(window, padding=20)
         frame.pack(fill='both', expand=True)
-        users = tk.Listbox(frame, font=('Noto Sans', 11), height=7, bg=self.surface, fg=INK, selectbackground=LINE, selectforeground=INK)
+        users = tk.Listbox(frame, font=(FONT, 11), height=7, bg=self.surface, fg=INK, selectbackground=LINE, selectforeground=INK)
         users.pack(fill='both', expand=True)
         registry = self.jarvis.registry
         records = registry.list_users()
@@ -1529,34 +1952,24 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             label = f'{display} [{", ".join(languages)}]' if languages else display
             users.insert('end', f'{label} — {role}')
         def add():
-            if not registry.has_admin:
-                name = simpledialog.askstring('Amministratore', 'Nome amministratore:', parent=window)
-                pin = simpledialog.askstring('Password', 'Scegli la password amministratore (almeno 6 caratteri):', show='●', parent=window)
-                if name and pin and len(pin) >= 6:
-                    ok, key = registry.init_admin(name, pin)
-                    if ok:
-                        self.jarvis.authenticate(pin)
-                        window.destroy()
-                        self._users()
-                return
             pin = self._ask_credential(admin=True)
             if pin is None:
                 return
-            name = simpledialog.askstring('Nuovo account', f"Nome dell’utente · lingua {self.jarvis._cfg['lang']}:", parent=window)
+            name = simpledialog.askstring(self.tr('Nuovo account'), f"Nome dell’utente · lingua {self.jarvis._cfg['lang']}:", parent=window)
             if not name:
                 return
             try:
                 key, credential = registry.create_generated_secondary(name, self.jarvis._cfg['lang'], pin)
             except (PermissionError, ValueError) as exc:
-                messagebox.showerror('Account', str(exc), parent=window)
+                messagebox.showerror(self.tr('Account'), str(exc), parent=window)
                 return
-            messagebox.showinfo('Account creato', f'Utente {name}\nPassword generata: {credential}\n\nAnnotala e consegnala all’utente. È salvato soltanto il suo hash.', parent=window)
+            messagebox.showinfo(self.tr('Account creato'), f'Utente {name}\nPassword generata: {credential}\n\nAnnotala e consegnala all’utente. È salvato soltanto il suo hash.', parent=window)
             window.destroy()
             self._users()
         def delete():
             if users.curselection():
                 key = records[users.curselection()[0]][0]
-                if self._ask_credential(admin=True) is not None and messagebox.askyesno('Elimina utente', 'Eliminare l’utente selezionato?', parent=window):
+                if self._ask_credential(admin=True) is not None and messagebox.askyesno(self.tr('Elimina utente'), self.tr('Eliminare l’utente selezionato?'), parent=window):
                     registry.delete_user(key)
                     window.destroy()
                     self._users()
@@ -1564,35 +1977,57 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             if not users.curselection():
                 return
             key = records[users.curselection()[0]][0]
-            old = simpledialog.askstring('PIN', 'PIN attuale dell’utente:', show='●', parent=window)
-            new = simpledialog.askstring('PIN', 'Nuovo PIN (almeno 6 caratteri):', show='●', parent=window)
+            old = simpledialog.askstring('PIN', self.tr('PIN attuale dell’utente:'), show='●', parent=window)
+            new = simpledialog.askstring('PIN', self.tr('Nuovo PIN (almeno 6 caratteri):'), show='●', parent=window)
             if old and new:
                 ok, value = registry.change_pin(key, old, new)
                 if ok:
-                    messagebox.showinfo('PIN', 'PIN aggiornato.', parent=window)
+                    messagebox.showinfo('PIN', self.tr('PIN aggiornato.'), parent=window)
                 else:
                     messagebox.showerror('PIN', value, parent=window)
-        ttk.Button(frame, text='Aggiungi utente', command=add).pack(side='left', pady=15)
-        ttk.Button(frame, text='Elimina secondario', command=delete).pack(side='left', padx=8)
-        ttk.Button(frame, text='Cambia PIN', command=change_pin).pack(side='left')
+        ttk.Button(frame, text=self.tr('Aggiungi utente'), command=add).pack(side='left', pady=15)
+        ttk.Button(frame, text=self.tr('Elimina secondario'), command=delete).pack(side='left', padx=8)
+        ttk.Button(frame, text=self.tr('Cambia PIN'), command=change_pin).pack(side='left')
 
     def _voice(self):
+        from voice_commands import SPEECH_LANGUAGES, validate_wake_word
         self.title('Voce', 'La modalità vocale crea il profilo del tuo account e ascolta automaticamente. La somiglianza minima è 0,50.')
+        from speech_ui import SpeechPanel
+        self.speech_panel = panel = SpeechPanel(self)
         tts, stt = tk.BooleanVar(value=self.jarvis._cfg['tts']), tk.BooleanVar(value=self.jarvis._cfg['stt'])
         ttk.Checkbutton(self.content, text='Leggi le risposte ad alta voce', variable=tts).pack(anchor='w', pady=8)
         ttk.Checkbutton(self.content, text='Abilita il pulsante microfono', variable=stt).pack(anchor='w', pady=8)
+        ttk.Label(self.content, text='Lingua del riconoscimento vocale').pack(anchor='w', pady=(10,4))
+        code = self.jarvis._cfg.get('voice_language')
+        speech = tk.StringVar(value=SPEECH_LANGUAGES.get(code, SPEECH_LANGUAGES['']))
+        language_box = ttk.Combobox(self.content, state='readonly')
+        self.tr.choices(language_box, speech, SPEECH_LANGUAGES.values())
+        language_box.pack(fill='x', padx=(0,12))
+        ttk.Label(self.content, style='Hint.TLabel', text='Le voci vengono verificate separatamente per ogni lingua.').pack(anchor='w', pady=(6,0))
+        wake = self.field(self.content, 'Richiamo aggiuntivo (facoltativo)', self.jarvis._cfg.get('extra_wake_word', ''))
+        ttk.Label(self.content, style='Hint.TLabel', wraplength=560,
+                  text='Puoi già dire «Hey Quadria», «Hey Quadri» o «Hey Jarvis». Aggiungi un nome o una frase, per esempio «Luna blu». Lascia vuoto per rimuoverlo.').pack(fill='x', pady=(8, 0))
         def save():
-            values = {'tts': tts.get(), 'stt': stt.get()}
-            def write():
-                self.jarvis._cfg.update(values)
-                if not values['tts'] and self.jarvis._tts_engine:
-                    self.jarvis._tts_engine.stop()
-                self.jarvis.settings.save()
-            self.submit(write, self._saved)
-        ttk.Button(self.content, text='Salva voce', command=save).pack(anchor='w', pady=18)
-        ttk.Button(self.content, text='Verifica microfono', command=self._microphones).pack(anchor='w')
+            try:
+                extra = validate_wake_word(wake.get())
+                options = panel.values()
+                panel.validate(dict(options, tts=tts.get()))
+            except ValueError as exc:
+                self.status.set(str(exc))
+                return
+            language = next(key for key, name in SPEECH_LANGUAGES.items() if name == speech.get())
+            values = dict(options, tts=tts.get(), stt=stt.get(), extra_wake_word=extra, voice_language=language)
+            def saved(_):
+                self._voice_session = None
+                self._saved()
+            self.submit(lambda: self.jarvis.save_voice(values), saved)
+        ttk.Button(self.content, text='Salva voce', style='Primary.TButton', command=save).place(relx=1, y=0, anchor='ne')
+        ttk.Button(self.content, text='Verifica microfono', command=self._microphones).pack(anchor='w', pady=(18, 0))
         ttk.Button(self.content, text='Registra di nuovo il profilo vocale', command=lambda:self._toggle_voice(force_enroll=True)).pack(anchor='w', pady=10)
-        ttk.Label(self.content, text='Le dipendenze vocali sono opzionali. Installale con l’installer usando --voice.', style='Hint.TLabel', wraplength=620).pack(anchor='w', pady=18)
+        hint = ('Per il microfono chiudi Quadria e apri Componenti.cmd → 1.'
+                if WINDOWS else 'Le dipendenze vocali sono opzionali. Installale con l’installer usando --voice.')
+        ttk.Label(self.content, text=hint, style='Hint.TLabel', wraplength=620).pack(anchor='w', pady=18)
+        ttk.Button(self.content, text='Salva voce', style='Primary.TButton', command=save).pack(anchor='w', pady=(0, 20))
 
     def _save_microphone_selection(self, mic, on_chosen=None, monitor=None):
         def write():
@@ -1612,14 +2047,14 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         from voice_module import probe_microphones
         from audio_checks import confirmed_microphones
         window = tk.Toplevel(self.root)
-        window.title('Verifica microfono')
+        window.title(self.tr('Verifica microfono'))
         window.geometry('610x290')
         window.configure(bg=self.bg)
         frame = ttk.Frame(window, padding=22)
         frame.pack(fill='both', expand=True)
-        ttk.Label(frame, text='Troviamo il microfono che ti sente',
-                  font=('Noto Sans', 16, 'bold')).pack(anchor='w')
-        message = tk.StringVar(value='Premi Avvia prova e parla normalmente per 5 secondi. Gli ingressi duplicati sono esclusi.')
+        ttk.Label(frame, text=self.tr('Troviamo il microfono che ti sente'),
+                  font=(FONT, 16, 'bold')).pack(anchor='w')
+        message = self.tr.var('Premi Avvia prova e parla normalmente per 5 secondi. Gli ingressi duplicati sono esclusi.')
         ttk.Label(frame, textvariable=message, wraplength=560).pack(fill='x', pady=16)
         progress = ttk.Progressbar(frame, mode='determinate', maximum=5)
         progress.pack(fill='x', pady=8)
@@ -1636,7 +2071,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             active[0] = True
             button.state(['disabled'])
             started = time.monotonic()
-            message.set('Parla ora, per esempio: «JARVIS, questa è la mia voce e sto provando il microfono».')
+            message.set('Parla ora, per esempio: «Quadria, questa è la mia voce e sto provando il microfono».')
             def tick():
                 if not window.winfo_exists() or stopped.is_set() or not active[0]:
                     return
@@ -1662,13 +2097,15 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                             'Nessun dispositivo è stato selezionato.')
                 button.configure(text='Riprova parlando')
                 button.state(['!disabled'])
-        button = ttk.Button(frame, text='Avvia prova', style='Primary.TButton', command=start)
+        button = ttk.Button(frame, text=self.tr('Avvia prova'), style='Primary.TButton', command=start)
         button.pack(anchor='e', pady=10)
         window.bind('<Escape>', lambda _:close())
 
     def _microphones(self, on_chosen=None, verified=None):
         def scan():
-            from voice_module import scan_microphones
+            from voice_module import scan_microphones, SD_OK
+            if WINDOWS and not SD_OK:
+                raise RuntimeError('Per attivare il microfono chiudi Quadria e apri Componenti.cmd.')
             from audio_checks import physical_microphones
             return physical_microphones(scan_microphones())
         def pick(mics):
@@ -1680,14 +2117,14 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                 return
             from voice_module import MicrophoneMonitor
             window = tk.Toplevel(self.root)
-            window.title('Scegli microfono')
+            window.title(self.tr('Scegli microfono'))
             window.geometry('740x470')
             window.minsize(580, 310)
             window.configure(bg=self.bg)
             header = ttk.Frame(window, padding=(18, 16, 18, 10))
             header.pack(fill='x')
-            ttk.Label(header, text='Quale microfono ti sente?', font=('Noto Sans', 16, 'bold')).pack(anchor='w')
-            ttk.Label(header, text='Parla e osserva il livello accanto a ogni dispositivo.',
+            ttk.Label(header, text=self.tr('Quale microfono ti sente?'), font=(FONT, 16, 'bold')).pack(anchor='w')
+            ttk.Label(header, text=self.tr('Parla e osserva il livello accanto a ogni dispositivo.'),
                       style='Hint.TLabel').pack(anchor='w', pady=(5, 0))
             container = ttk.Frame(window)
             container.pack(fill='both', expand=True, padx=18)
@@ -1716,7 +2153,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                 label = mic.get('description') or mic.get('name', 'Microfono')
                 choice = tk.Radiobutton(row, text=label, variable=selected, value=index,
                                         bg=self.panel, fg=INK, activebackground=self.panel, activeforeground=INK,
-                                        selectcolor=self.surface, font=('Noto Sans', 11),
+                                        selectcolor=self.surface, font=(FONT, 11),
                                         anchor='w', justify='left', wraplength=360, highlightthickness=0)
                 choice.grid(row=0, column=0, sticky='w', padx=12, pady=14)
                 choice.bind('<Configure>', lambda event, item=choice:item.configure(
@@ -1726,9 +2163,9 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                 level = tk.Canvas(instrument, width=132, height=16, bg=self.panel, highlightthickness=0)
                 level.pack(anchor='e')
                 segments = [level.create_rectangle(i*11, 2, i*11+8, 14, fill=LINE, outline='') for i in range(12)]
-                signal = tk.StringVar(value='Connessione…')
+                signal = self.tr.var('Connessione…')
                 tk.Label(instrument, textvariable=signal, bg=self.panel, fg=MUTED,
-                         font=('Noto Sans', 9)).pack(anchor='e', pady=(3, 0))
+                         font=(FONT, 9)).pack(anchor='e', pady=(3, 0))
                 meters.append((row, level, segments, signal))
             monitor = MicrophoneMonitor(mics)
             closed = False
@@ -1777,8 +2214,8 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                 self._save_microphone_selection(mic, on_chosen, monitor)
             footer = ttk.Frame(window, padding=(18, 12))
             footer.pack(fill='x')
-            ttk.Label(footer, text='Il livello viene misurato senza salvare l’audio.', style='Hint.TLabel').pack(side='left')
-            ttk.Button(footer, text='Usa microfono', style='Primary.TButton', command=select).pack(side='right')
+            ttk.Label(footer, text=self.tr('Il livello viene misurato senza salvare l’audio.'), style='Hint.TLabel').pack(side='left')
+            ttk.Button(footer, text=self.tr('Usa microfono'), style='Primary.TButton', command=select).pack(side='right')
             window.bind('<Escape>', lambda _:close())
             monitor.start()
             update()
@@ -1794,12 +2231,13 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             self.skill_table.heading(col, text=label)
             self.skill_table.column(col, width=width, minwidth=80)
         self.skill_table.pack(fill='x', pady=12)
+        table = self.skill_table
         def fill(skills):
-            if self.page != 'Skill':
+            if not table.winfo_exists():
                 return
-            self.skill_table.delete(*self.skill_table.get_children())
+            table.delete(*table.get_children())
             for item in skills:
-                self.skill_table.insert('', 'end', iid=item['name'], values=(item['name'], 'Attiva' if item['enabled'] else 'Disattiva', item.get('description', '')))
+                table.insert('', 'end', iid=item['name'], values=(item['name'], self.tr('Attiva' if item['enabled'] else 'Disattiva'), item.get('description', '')))
             if self.jarvis.skills.errors:
                 self.status.set('Errori skill: ' + str(self.jarvis.skills.errors))
         self.submit(self.jarvis.list_skills, fill)
@@ -1807,16 +2245,16 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             names = self.skill_table.selection()
             if names:
                 method = self.jarvis.enable_skill if enabled else self.jarvis.disable_skill
-                self.submit(lambda: method(names[0]), lambda _: self.show('Skill'))
+                self.submit(lambda: method(names[0]), lambda _: self._refresh_page('Skill'))
         def install():
-            path = filedialog.askopenfilename(parent=self.root, title='Importa SKILL.md', filetypes=[('Skill', 'SKILL.md')])
+            path = filedialog.askopenfilename(parent=self.root, title=self.tr('Importa SKILL.md'), filetypes=[('Skill', 'SKILL.md')])
             if path:
-                self.submit(lambda: self.jarvis.skills.install_markdown(path), lambda _: self.show('Skill'))
+                self.submit(lambda: self.jarvis.skills.install_markdown(path), lambda _: self._refresh_page('Skill'))
         row = ttk.Frame(self.content)
         row.pack(fill='x', pady=12)
         for label, fn in [('Abilita', lambda: toggle(True)), ('Disabilita', lambda: toggle(False)),
                           ('Configura', self._skill_config), ('Importa skill', install),
-                          ('Ricarica', lambda: self.submit(self.jarvis.skills.reload, lambda _: self.show('Skill')))]:
+                          ('Ricarica', lambda: self.submit(self.jarvis.skills.reload, lambda _: self._refresh_page('Skill')))]:
             ttk.Button(row, text=label, command=fn).pack(side='left', padx=(0, 6))
 
     def _skill_config(self):
@@ -1833,16 +2271,16 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         fields = {key: self.field(frame, info.get('label', key), saved.get(key, info.get('default', '')),
             secret=info.get('type') == 'password', options=info.get('options')) for key, info in schema.items()}
         if not fields:
-            ttk.Label(frame, text='Questa skill non richiede configurazione.').pack()
+            ttk.Label(frame, text=self.tr('Questa skill non richiede configurazione.')).pack()
         def save():
             values = {k: v.get() for k, v in fields.items()}
             for key, info in schema.items():
                 if info.get('required') and not values[key]:
-                    messagebox.showerror('Skill', 'Completa: ' + info.get('label', key), parent=window)
+                    messagebox.showerror('Skill', self.tr('Completa: ') + info.get('label', key), parent=window)
                     return
-            self.submit(lambda: self.jarvis.enable_skill(name, values), lambda _: self.show('Skill'))
+            self.submit(lambda: self.jarvis.enable_skill(name, values), lambda _: self._refresh_page('Skill'))
             window.destroy()
-        ttk.Button(frame, text='Salva e abilita', command=save).pack(pady=18)
+        ttk.Button(frame, text=self.tr('Salva e abilita'), command=save).pack(pady=18)
 
     def _mcp(self):
         self.title('Server MCP', 'Collega server locali tramite stdio. Si avviano soltanto quando richiedi gli strumenti.')
@@ -1852,7 +2290,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             table.column(col, width=180)
         table.pack(fill='x', pady=12)
         for name, spec in self.jarvis._cfg['mcp_servers'].items():
-            table.insert('', 'end', iid=name, values=(name, 'Abilitato' if spec.get('enabled') else 'Disabilitato', spec.get('command')))
+            table.insert('', 'end', iid=name, values=(name, self.tr('Abilitato' if spec.get('enabled') else 'Disabilitato'), spec.get('command')))
         def selected():
             return table.selection()[0] if table.selection() else None
         row = ttk.Frame(self.content)
@@ -1865,7 +2303,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
     def _mcp_edit(self, name=None):
         spec = self.jarvis._cfg['mcp_servers'].get(name, {})
         window = tk.Toplevel(self.root)
-        window.title('Configurazione MCP stdio')
+        window.title(self.tr('Configurazione MCP stdio'))
         frame = ttk.Frame(window, padding=24)
         frame.pack(fill='both', expand=True)
         server = self.field(frame, 'Nome server (senza spazi)', name or '')
@@ -1873,7 +2311,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         args = self.field(frame, 'Argomenti (array JSON)', json.dumps(spec.get('args', [])))
         env = self.field(frame, 'Variabili ambiente (oggetto JSON)', json.dumps(spec.get('env', {})), secret=True)
         enabled = tk.BooleanVar(value=spec.get('enabled', False))
-        ttk.Checkbutton(frame, text='Abilitato', variable=enabled).pack(anchor='w', pady=12)
+        ttk.Checkbutton(frame, text=self.tr('Abilitato'), variable=enabled).pack(anchor='w', pady=12)
         def save():
             try:
                 key = server.get().strip()
@@ -1888,7 +2326,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                     raise ValueError('Le variabili devono essere un oggetto di stringhe')
                 value = {'command': command.get().strip(), 'args': arguments, 'env': environment, 'enabled': enabled.get()}
             except (ValueError, TypeError) as exc:
-                messagebox.showerror('Configurazione MCP', str(exc), parent=window)
+                messagebox.showerror(self.tr('Configurazione MCP'), str(exc), parent=window)
                 return
             def write():
                 if name:
@@ -1896,27 +2334,27 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                     self.jarvis._cfg['mcp_servers'].pop(name)
                 self.jarvis._cfg['mcp_servers'][key] = value
                 self.jarvis.settings.save()
-            self.submit(write, lambda _: self.show('MCP'))
+            self.submit(write, lambda _: self._refresh_page('MCP'))
             window.destroy()
-        ttk.Button(frame, text='Salva server', command=save).pack(anchor='w', pady=12)
+        ttk.Button(frame, text=self.tr('Salva server'), command=save).pack(anchor='w', pady=12)
 
     def _mcp_remove(self, name):
-        if messagebox.askyesno('Rimuovi MCP', 'Rimuovere ' + name + '?', parent=self.root):
+        if messagebox.askyesno(self.tr('Rimuovi MCP'), self.tr('Rimuovere ') + name + '?', parent=self.root):
             def remove():
                 self.jarvis.disconnect_mcp(name)
                 del self.jarvis._cfg['mcp_servers'][name]
                 self.jarvis.settings.save()
-            self.submit(remove, lambda _: self.show('MCP'))
+            self.submit(remove, lambda _: self._refresh_page('MCP'))
 
     def _mcp_tools(self, name):
         def show(tools):
             window = tk.Toplevel(self.root)
-            window.title('Strumenti — ' + name)
+            window.title(self.tr('Strumenti — ') + name)
             window.geometry('680x620')
             frame = ttk.Frame(window, padding=20)
             frame.pack(fill='both', expand=True)
             selected = self.field(frame, 'Strumento', tools[0]['name'] if tools else '', options=[t['name'] for t in tools])
-            schema = tk.Text(frame, height=12, wrap='word', bg=self.surface, fg=INK, insertbackground=ACCENT, font=('Noto Sans', 10))
+            schema = tk.Text(frame, height=12, wrap='word', bg=self.surface, fg=INK, insertbackground=ACCENT, font=(FONT, 10))
             schema.pack(fill='both', expand=True, pady=12)
             def describe(*_):
                 tool = next((t for t in tools if t['name'] == selected.get()), {})
@@ -1933,20 +2371,20 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
                     if not isinstance(payload, dict):
                         raise ValueError('Gli argomenti devono essere un oggetto')
                 except ValueError as exc:
-                    messagebox.showerror('Argomenti MCP', str(exc), parent=window)
+                    messagebox.showerror(self.tr('Argomenti MCP'), str(exc), parent=window)
                     return
-                self._answer('__MCP_CONFIRM__' + json.dumps({'server': name, 'tool': selected.get(), 'arguments': payload}))
-            ttk.Button(frame, text='Esegui strumento', command=call).pack(anchor='w', pady=12)
+                self._answer(ApprovalRequest('__MCP_CONFIRM__' + json.dumps(
+                    {'server': name, 'tool': selected.get(), 'arguments': payload})))
+            ttk.Button(frame, text=self.tr('Esegui strumento'), command=call).pack(anchor='w', pady=12)
         self.submit(lambda: self.jarvis.mcp_client(name).connect(), show)
 
     def _commands(self):
-        self.title('Comandi', 'I pulsanti usano gli stessi comandi disponibili nella conversazione.')
-        capabilities=self._settings_section('Chiedi un compito in linguaggio naturale',
-            'Esempio: «Esegui il test nel file teast per jarvis.txt sulla Scrivania». JARVIS legge il file, usa gli strumenti e chiede conferma prima delle modifiche.')
-        tk.Label(capabilities,text='Strumenti: dati del PC; ricerca, lettura e creazione di file; calcoli; comandi Linux; web; memoria; posta e MCP quando configurati. Il ruolo e il Guardiano valgono per ogni modello.',
-            bg=self.panel,fg=MUTED,font=('Noto Sans',10),wraplength=650,justify='left',anchor='w').pack(fill='x')
+        self.title('Strumenti e comandi', 'Scegli un comando da inviare nella conversazione.')
+        capabilities = self._settings_section('Strumenti disponibili',
+            'Consulta gli strumenti attivi per il tuo account, compresi quelli di posta e dei server MCP configurati.')
+        ttk.Button(capabilities, text='Controlla strumenti disponibili', style='Primary.TButton',
+                   command=lambda: self._send_from_settings('strumenti')).pack(anchor='w')
         for label, command in [('Informazioni PC', 'pc'), ('Trova test sulla Scrivania', 'trova test sulla scrivania'),
-            ('Controlla strumenti disponibili','strumenti'),
             ('Aiuto e comandi', 'aiuto'), ('Mostra memoria', 'memoria'), ('Statistiche', 'token'),
             ('Lista file', 'ls'), ('Elenca skill', 'skill'), ('Elenca server MCP', 'mcp'), ('Pausa ascolto', 'standby')]:
             ttk.Button(self.content, text=label, command=lambda c=command: self._send_from_settings(c)).pack(anchor='w', pady=4)
@@ -1957,7 +2395,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         search = self.field(self.content, 'Ricerca web')
         ttk.Button(self.content, text='Cerca sul web', command=lambda: self._send_from_settings('cerca online ' + search.get())).pack(anchor='w', pady=12)
         def change_directory():
-            path = filedialog.askdirectory(parent=self.root, title='Directory di lavoro')
+            path = filedialog.askdirectory(parent=self.root, title=self.tr('Directory di lavoro'))
             if path:
                 self._send_from_settings('cd ' + path)
         ttk.Button(self.content, text='Cambia directory', command=change_directory).pack(anchor='w', pady=12)
@@ -1966,13 +2404,24 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         ttk.Button(self.content, text='Esegui su host SSH', command=lambda: self._send_from_settings('ssh ' + remote_host.get() + ' ' + remote_cmd.get())).pack(anchor='w', pady=12)
         pair = self.field(self.content, 'Lingue traduttore', 'it en')
         ttk.Button(self.content, text='Avvia traduttore', command=lambda: self._send_from_settings('traduttore ' + pair.get())).pack(anchor='w', pady=12)
-        ttk.Button(self.content, text='Esci da JARVIS', command=self.close).pack(anchor='w', pady=12)
+        ttk.Button(self.content, text='Esci da Quadria', command=self.close).pack(anchor='w', pady=12)
 
     def _send_from_settings(self, command):
         self.show('Conversazione')
         self.send(command)
 
     def _maintenance(self):
+        if WINDOWS:
+            from app_config import windows_root
+            self.title('Manutenzione', 'Per aggiornare Quadria estrai il nuovo ZIP in una cartella separata. Il tuo profilo Windows conserva le chat e le impostazioni.')
+            ttk.Label(self.content, text='Per installare il microfono o il browser, chiudi Quadria e apri Componenti.cmd nella cartella del programma.',
+                      wraplength=580, style='Hint.TLabel').pack(anchor='w', pady=10)
+            def open_data():
+                windows_root().mkdir(parents=True, exist_ok=True)
+                os.startfile(windows_root())
+            ttk.Button(self.content, text='Apri cartella dati', command=open_data).pack(anchor='w', pady=8)
+            ttk.Button(self.content, text='Controlla codice e duplicati', command=self._audit).pack(anchor='w', pady=8)
+            return
         self.title('Manutenzione', 'Aggiorna dal progetto scaricato o ricrea l’ambiente Python conservando chiavi, utenti e impostazioni.')
         ttk.Button(self.content, text='Aggiorna da Scaricati/code', command=lambda: self._install('import')).pack(anchor='w', pady=8)
         ttk.Button(self.content, text='Reinstalla da zero', command=lambda: self._install('reinstall')).pack(anchor='w', pady=8)
@@ -1984,15 +2433,15 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
     def _install(self, mode, voice=False, vision=False):
         source = None
         if mode == 'import':
-            source = filedialog.askdirectory(parent=self.root, title='Progetto in Scaricati/code')
+            source = filedialog.askdirectory(parent=self.root, title=self.tr('Progetto in Scaricati/code'))
             if not source:
                 return
-        if not messagebox.askyesno('Installazione JARVIS', 'Procedere? Il codice o l’ambiente Python verranno ricreati. Credenziali e dati saranno conservati.', parent=self.root):
+        if not messagebox.askyesno(self.tr('Installazione Quadria'), self.tr('Procedere? Il codice o l’ambiente Python verranno ricreati. Credenziali e dati saranno conservati.'), parent=self.root):
             return
         def install():
             from installer import install_project
             return str(install_project(mode=mode, source=Path(source) if source else None, destination=Path(__file__).parent, voice=voice, vision=vision))
-        self.submit(install, lambda result: messagebox.showinfo('Installazione', result + '\nRiavvia JARVIS.', parent=self.root))
+        self.submit(install, lambda result: messagebox.showinfo(self.tr('Installazione'), result + self.tr('\nRiavvia Quadria.'), parent=self.root))
 
     def _audit(self):
         def audit():
@@ -2027,9 +2476,11 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
 
     def _reset_chat_view(self):
         self.transcript.configure(state='normal');self.transcript.delete('1.0','end')
-        self.transcript.insert('end','\n\nCosa facciamo oggi?\n','welcome')
-        self.transcript.insert('end','Scrivi un comando o attiva il microfono.\n','welcome_hint')
+        self.transcript.insert('end',self.tr('\n\nCosa facciamo oggi?\n'),'welcome')
+        self.transcript.insert('end',self.tr('Scrivi un messaggio o attiva la modalità vocale.\n'),'welcome_hint')
         self.transcript.configure(state='disabled');self._welcome=True
+        if hasattr(self, 'composer') and self.page == 'Conversazione':
+            self._fit_instruments()
 
     def _new_chat(self):
         if self.busy or self.jarvis.agent_task_active:
@@ -2040,16 +2491,57 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         self.entry.delete(0,'end')
         self.status.set('Nuova chat pronta')
 
+    def _fit_chat_titles(self, event=None):
+        size = max(100, self.chat_list.winfo_width()-38)
+        if event is not None and getattr(self, '_title_width', None) == size:
+            return
+        self._title_width = size
+        for key in self.chat_ids:
+            item = self._chat_records[key]
+            title = ('★  ' if item['pinned'] else '') + item['title']
+            if self._title_font.measure(title) > size:
+                lo, hi = 0, len(title)
+                while hi-lo > 1:
+                    mid = (lo+hi)//2
+                    if self._title_font.measure(title[:mid]+'…') <= size:
+                        lo = mid
+                    else:
+                        hi = mid
+                title = title[:lo].rstrip()+'…'
+            self.chat_list.item(key, text=title)
+
     def _refresh_chats(self):
-        if self.jarvis.role=='locked':
-            self.chat_list.delete(0,'end');self.chat_ids=[];return
-        try:chats=self.jarvis.conversations(self.chat_search.get())
-        except Exception as exc:self.status.set('Archivio chat non disponibile: '+str(exc));return
-        self.chat_list.delete(0,'end');self.chat_ids=[]
-        self._chat_records={chat['id']:chat for chat in chats}
-        for chat in chats:
-            self.chat_ids.append(chat['id']);self.chat_list.insert('end',('★ ' if chat['pinned'] else '')+chat['title'])
-            if chat['id']==self.jarvis._chat_id:self.chat_list.selection_set(len(self.chat_ids)-1)
+        if self.jarvis.role == 'locked':
+            self.chat_list.delete(*self.chat_list.get_children())
+            self.chat_ids, self._chat_records = [], {}
+            return
+        try:
+            chats = self.jarvis.conversations(self.chat_search.get())
+        except Exception as exc:
+            self.chat_list.delete(*self.chat_list.get_children())
+            self.chat_ids, self._chat_records = [], {}
+            self.status.set('Archivio chat non disponibile: '+str(exc))
+            return
+        records = {chat['id']: chat for chat in chats}
+        if list(records) != self.chat_ids or records != getattr(self, '_chat_records', None):
+            self.chat_list.delete(*self.chat_list.get_children())
+            self._chat_records = records
+            self.chat_ids = list(records)
+            for key in self.chat_ids:
+                self.chat_list.insert('', 'end', iid=key, image=self._chat_icon)
+            self._fit_chat_titles()
+        selected = self._selected_chat_id()
+        if self.jarvis._chat_id in records and selected != self.jarvis._chat_id:
+            self.chat_list.selection_set(self.jarvis._chat_id)
+            self.chat_list.focus(self.jarvis._chat_id)
+            self.chat_list.see(self.jarvis._chat_id)
+        elif self.jarvis._chat_id not in records and selected:
+            self.chat_list.selection_remove(selected)
+        if self.chat_ids:
+            self.archive_hint.place_forget()
+        else:
+            self.archive_hint.configure(text=self.tr('Nessun risultato' if self.chat_search.get() else 'Nessuna chat salvata'))
+            self.archive_hint.place(x=0, y=1)
         self._update_chat_actions()
 
     def _queue_chat_search(self):
@@ -2060,14 +2552,22 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         self._chat_search_after=None;self._refresh_chats()
 
     def _selected_chat_id(self):
-        selected=self.chat_list.curselection()
-        return self.chat_ids[selected[0]] if selected and selected[0]<len(self.chat_ids) else None
+        selected = self.chat_list.selection()
+        return selected[0] if selected else None
 
     def _update_chat_actions(self):
         chat_id=self._selected_chat_id()
         allowed=bool(chat_id and self.jarvis.role!='locked' and not self.busy and not self.jarvis.agent_task_active)
         pinned=getattr(self,'_chat_records',{}).get(chat_id,{}).get('pinned',False)
-        self.pin_chat_button.configure(state='normal' if allowed else 'disabled',text='★ Rimuovi pin' if pinned else '☆ Fissa')
+        state = (bool(chat_id), allowed, pinned)
+        if getattr(self, '_chat_action_state', None) == state:
+            return
+        self._chat_action_state = state
+        if chat_id and not self.chat_actions.winfo_manager():
+            self.chat_actions.pack(side='bottom', fill='x', padx=14, before=self.chat_list)
+        elif not chat_id:
+            self.chat_actions.pack_forget()
+        self.pin_chat_button.configure(state='normal' if allowed else 'disabled',text=self.tr('★ Rimuovi pin' if pinned else '☆ Fissa'))
         self.delete_chat_button.configure(state='normal' if allowed else 'disabled')
 
     def _pin_chat(self):
@@ -2095,26 +2595,26 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         self.undo_chat_button.pack_forget();self._refresh_chats();self.status.set('Chat ripristinata')
 
     def _select_chat(self,event=None):
-        selected=self.chat_list.curselection()
-        if not selected:return
+        chat_id = self._selected_chat_id()
+        if not chat_id or chat_id == self.jarvis._chat_id or self.jarvis.role == 'locked':
+            return
         if self.busy or self.jarvis.agent_task_active:
+            self._refresh_chats()
             self.status.set('Completa o interrompi il compito prima di cambiare chat.');return
-        chat_id=self.chat_ids[selected[0]]
-        if chat_id==self.jarvis._chat_id:return
         try:messages=self.jarvis.open_conversation(chat_id)
         except Exception as exc:self.status.set('Impossibile aprire la chat: '+str(exc));return
         self._reset_chat_view()
         for message in messages:self.append(message['speaker'],message['text'],persist=False)
         self.activity_entries=['Risultato conservato: '+m.get('name','strumento') for m in self.jarvis._history if m['role']=='tool'][-200:]
-        self.activity_text.set('Chat ripresa · i risultati precedenti sono conservati')
+        self.activity_text.set('')
         self.entry.delete(0,'end');self.show('Conversazione')
         self.status.set('Chat ripresa · scrivi per continuare')
 
     def _settings_section(self, title, description=''):
         card=tk.Frame(self.content,bg=self.panel);card.pack(fill='x',pady=(0,18))
-        tk.Label(card,text=title,bg=self.panel,fg=INK,font=('Noto Sans',14,'bold'),anchor='w').pack(fill='x',padx=24,pady=(20,5))
+        tk.Label(card,text=title,bg=self.panel,fg=INK,font=(FONT,14,'bold'),anchor='w').pack(fill='x',padx=24,pady=(20,5))
         if description:
-            hint=tk.Label(card,text=description,bg=self.panel,fg=MUTED,font=('Noto Sans',10),wraplength=760,justify='left',anchor='w')
+            hint=tk.Label(card,text=description,bg=self.panel,fg=MUTED,font=(FONT,10),wraplength=760,justify='left',anchor='w')
             hint.pack(fill='x',padx=24,pady=(0,12))
             hint.bind('<Configure>',lambda e:hint.configure(wraplength=max(150,e.width)))
         body=tk.Frame(card,bg=self.panel);body.pack(fill='x',padx=24,pady=(8,24))
@@ -2122,7 +2622,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
 
     def _settings_field(self,parent,label,variable,options=None,secret=False,editable=False):
         frame=tk.Frame(parent,bg=self.panel)
-        caption=tk.Label(frame,text=label,bg=self.panel,fg=MUTED,font=('Noto Sans',10),anchor='w',justify='left',wraplength=650)
+        caption=tk.Label(frame,text=label,bg=self.panel,fg=MUTED,font=(FONT,10),anchor='w',justify='left',wraplength=650)
         caption.pack(fill='x',pady=(0,7))
         caption.bind('<Configure>',lambda e:caption.configure(wraplength=max(150,e.width)))
         if options is not None:
@@ -2132,7 +2632,7 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
         widget.pack(fill='x');return frame,widget
 
     def _advanced_services(self):
-        window=tk.Toplevel(self.root);window.title('Integrazioni e variabili');window.geometry('680x620');window.configure(bg=self.bg)
+        window=tk.Toplevel(self.root);window.title(self.tr('Integrazioni e variabili'));window.geometry('680x620');window.configure(bg=self.bg)
         canvas=tk.Canvas(window,bg=self.bg,highlightthickness=0);canvas.pack(side='left',fill='both',expand=True)
         bar=ttk.Scrollbar(window,command=canvas.yview);bar.pack(side='right',fill='y');canvas.configure(yscrollcommand=bar.set)
         frame=ttk.Frame(canvas,padding=24);item=canvas.create_window(0,0,window=frame,anchor='nw')
@@ -2142,13 +2642,13 @@ class JarvisApp(SessionIdleMixin, VoiceUIMixin, VisionUIMixin, DiscordUIMixin):
             direction=-1 if getattr(event,'num',None)==4 or getattr(event,'delta',0)>0 else 1
             canvas.yview_scroll(direction*3,'units')
         for binding in ('<MouseWheel>','<Button-4>','<Button-5>'):window.bind(binding,scroll)
-        ttk.Label(frame,text='Integrazioni',style='Title.TLabel').pack(anchor='w',pady=(0,12))
+        ttk.Label(frame,text=self.tr('Integrazioni'),style='Title.TLabel').pack(anchor='w',pady=(0,12))
         from api_key_pool import is_pool_secret
         fields={name:self.field(frame,name,self.jarvis.settings.secrets.get(name,''),secret=True) for name in sorted(set(SERVICE_FIELDS)|set(self.jarvis.settings.secrets)) if not is_pool_secret(name)}
         def save():
             values={name:var.get() for name,var in fields.items()}
             def write():self.jarvis.settings.save_secrets(values);self.jarvis.reset_provider_health()
-            self.submit(write,lambda _:(self._saved(),self.show('Servizi')));window.destroy()
-        ttk.Button(frame,text='Salva integrazioni',style='Primary.TButton',command=save).pack(anchor='w',pady=24)
-        ttk.Button(frame,text='Aggiungi variabile',command=self._add_variable).pack(anchor='w')
+            self.submit(write,lambda _:(self._saved(),self._refresh_page('Servizi')));window.destroy()
+        ttk.Button(frame,text=self.tr('Salva integrazioni'),style='Primary.TButton',command=save).pack(anchor='w',pady=24)
+        ttk.Button(frame,text=self.tr('Aggiungi variabile'),command=self._add_variable).pack(anchor='w')
 

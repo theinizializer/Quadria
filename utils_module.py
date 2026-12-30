@@ -380,7 +380,7 @@ if threading.current_thread() is threading.main_thread():
 
 MAX_HISTORY = 40
 MAX_TOKENS  = 4096
-JARVIS_NAME = "JARVIS"
+JARVIS_NAME = "Quadria"
 
 
 # ---------------------------------------------------------------------------

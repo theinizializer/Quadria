@@ -1,6 +1,7 @@
 """User-bound microphone enrollment and speaker filtering for desktop voice mode."""
 import time
-from app_config import data_dir
+from app_config import data_dir, WINDOWS
+from voice_commands import speech_language, wake_hints
 
 READING_TEXT = (
     'Oggi preparo il mio assistente per ascoltare la mia voce. Parlo con calma e in modo naturale, '
@@ -27,12 +28,14 @@ class VoiceSession:
     def __init__(self, host):
         from voice_module import PROFILES_DIR, SpeakerVerifier, VoiceInput, WHISPER_OK, SD_OK
         if not WHISPER_OK or not SD_OK:
-            raise RuntimeError('Componenti vocali mancanti. Installa requirements-voice.txt nel venv di JARVIS.')
+            if WINDOWS:
+                raise RuntimeError('Chiudi Quadria, apri Componenti.cmd e scegli Microfono.')
+            raise RuntimeError('Componenti vocali mancanti. Installa requirements-voice.txt nel venv di Quadria.')
         if not host.session_user or not host.registry.exists(host.session_user):
             raise PermissionError('Accedi con una password di sessione prima di creare il profilo vocale.')
         if not host._cfg.get('microphone'):
             raise ValueError('Scegli prima il microfono.')
-        self.host, self.user, self.lang = host, host.session_user, host._cfg['lang']
+        self.host, self.user, self.lang = host, host.session_user, speech_language(host._cfg)
         profiles_dir = data_dir() / 'voice_profiles'
         prefix = f'{self.user.lower()}_{self.lang.lower()}'
         legacy = [p for p in PROFILES_DIR.glob('*.np*') if p.stem in {prefix, prefix + '_ecapa'}]
@@ -41,7 +44,7 @@ class VoiceSession:
         self.speaker = SpeakerVerifier(profiles_dir, threshold=.50)
         if self.speaker._encoder is None:
             raise RuntimeError('Motore speaker non disponibile. Installa resemblyzer o SpeechBrain.')
-        self.input = VoiceInput(host._cfg['microphone'])
+        self.input = VoiceInput(host._cfg['microphone'], host._cfg, host.events.put)
         host._voice_input = self.input
 
     @property
@@ -68,12 +71,12 @@ class VoiceSession:
         return {'audio': audio, 'quality': quality}
 
     def enroll(self, samples):
-        if self.host.session_user != self.user or self.host._cfg['lang'] != self.lang:
+        if self.host.session_user != self.user or speech_language(self.host._cfg) != self.lang:
             raise PermissionError('La sessione è cambiata. Ripeti la registrazione.')
         self.speaker.enroll_samples(self.user, self.lang, *samples, cancel_event=self.input._stop_event)
 
     def listen(self):
-        if self.host.session_user != self.user or self.host._cfg['lang'] != self.lang:
+        if self.host.session_user != self.user or speech_language(self.host._cfg) != self.lang:
             raise PermissionError('La sessione o la lingua è cambiata. Riattiva la modalità vocale.')
         if not self.input._wait_whisper(60):
             raise RuntimeError(self.input.load_error_msg() or 'Whisper non disponibile.')
@@ -94,7 +97,8 @@ class VoiceSession:
         self.host.events.put({'type': 'voice_match', 'score': round(score, 3), 'matched': matched})
         if not matched:
             return ''
-        text = self.input._transcribe(audio, self.input._model, self.lang) or ''
+        hints = wake_hints(self.host._cfg.get('extra_wake_word')) if self.host.voice_sleeping else ''
+        text = self.input._transcribe(audio, self.input._model, self.lang, hotwords=hints) or ''
         self.host.events.put({'type': 'voice_stage', 'status': 'recognized',
                               'seconds': round(time.monotonic() - recognize_started, 2)})
         return text

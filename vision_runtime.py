@@ -23,7 +23,7 @@ CURSOR = r"""() => {
     const el = document.createElement('div'); el.id = '__jarvis_cursor';
     el.setAttribute('aria-hidden', 'true');
     el.style.cssText = 'position:fixed;left:24px;top:24px;display:flex;align-items:flex-start;gap:5px;z-index:2147483647;pointer-events:none;color:#68dbff;font:600 12px system-ui;transition:left .28s cubic-bezier(.2,.7,.2,1),top .28s cubic-bezier(.2,.7,.2,1);filter:drop-shadow(0 2px 3px #0009)';
-    el.innerHTML = '<svg width="23" height="29" viewBox="0 0 23 29"><path d="M2 2L2 23L8 18L12 27L17 25L13 16L21 15Z" fill="#68dbff" stroke="#06121e" stroke-width="2"/></svg><span style="background:#071827;color:#a5edff;border:1px solid #3ba6cf;padding:3px 9px;border-radius:12px;margin-top:14px;letter-spacing:1px">JARVIS</span>';
+    el.innerHTML = '<svg width="23" height="29" viewBox="0 0 23 29"><path d="M2 2L2 23L8 18L12 27L17 25L13 16L21 15Z" fill="#68dbff" stroke="#06121e" stroke-width="2"/></svg><span style="background:#071827;color:#a5edff;border:1px solid #3ba6cf;padding:3px 9px;border-radius:12px;margin-top:14px;letter-spacing:1px">Quadria</span>';
     document.documentElement.appendChild(el);
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install, {once:true});
@@ -99,7 +99,7 @@ class VisionRuntime:
         self.page.goto(url, wait_until='domcontentloaded', timeout=30000)
         self.page.evaluate(CURSOR)
         return {'status': 'ok', 'url': self.page.url, 'title': self.page.title(),
-                'input': 'Cursore e tastiera del browser JARVIS'}
+                'input': 'Cursore e tastiera del browser Quadria'}
 
     def _screen(self):
         self._start_browser()
@@ -124,16 +124,16 @@ class VisionRuntime:
             self._demo_context.close()
         self._demo_context = self.browser.new_context(viewport={'width':960,'height':640})
         page = self._demo_context.new_page()
-        page.set_content('''<!doctype html><html lang="it"><head><title>JARVIS · prova cursore</title>
+        page.set_content('''<!doctype html><html lang="it"><head><title>Quadria · prova cursore</title>
         <style>*{box-sizing:border-box}body{margin:0;background:#050911;color:#e1eff9;font:17px system-ui;display:grid;place-items:center;min-height:100vh}
         main{width:640px;border:1px solid #233f55;border-radius:24px;padding:40px;background:#091522}
         small{color:#68dbff;letter-spacing:3px}h1{font-size:32px;margin:18px 0}p{color:#9fb2c5;line-height:1.6}
         label{display:block;margin-top:28px}input{margin:10px 0 18px;width:100%;padding:16px;border:1px solid #39708b;border-radius:12px;background:#050911;color:#e1eff9;font:17px system-ui}
         button{padding:14px 24px;border:0;border-radius:24px;background:#68dbff;color:#05202c;font:600 16px system-ui;cursor:pointer}
         #result{height:36px;margin-bottom:0;color:#8df6c2}</style></head><body><main>
-        <small>JARVIS / CONTROLLO INDIPENDENTE</small><h1>Questo è il mio cursore.</h1>
+        <small>Quadria / CONTROLLO INDIPENDENTE</small><h1>Questo è il mio cursore.</h1>
         <p>Mi sposto, scrivo nel campo e premo il pulsante. Il tuo puntatore rimane indipendente.</p>
-        <label for="demo">Messaggio di prova</label><input id="demo" placeholder="JARVIS scriverà qui">
+        <label for="demo">Messaggio di prova</label><input id="demo" placeholder="Quadria scriverà qui">
         <button id="confirm" onclick="document.querySelector('#result').textContent='Prova completata: testo inserito e pulsante premuto.'">Verifica il messaggio</button>
         <p id="result" role="status">Inizio della prova…</p></main></body></html>''')
         page.evaluate(CURSOR)
@@ -145,7 +145,7 @@ class VisionRuntime:
         x,y = box['x']+box['width']/2, box['y']+box['height']/2
         self._move_cursor(page,x,y)
         page.mouse.click(x,y)
-        page.keyboard.type('Ciao, sono JARVIS. Questo testo l’ho scritto io.', delay=35)
+        page.keyboard.type('Ciao, sono Quadria. Questo testo l’ho scritto io.', delay=35)
         box = page.locator('#confirm').bounding_box()
         x,y = box['x']+box['width']/2, box['y']+box['height']/2
         self._move_cursor(page,x,y)
@@ -156,12 +156,12 @@ class VisionRuntime:
         target = data_dir()/'vision'/'prova-cursore-jarvis.png'
         target.parent.mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(target))
-        return {'status':'ok','description':'Cursore JARVIS: movimento, scrittura e click verificati.', 'image':str(target)}
+        return {'status':'ok','description':'Cursore Quadria: movimento, scrittura e click verificati.', 'image':str(target)}
 
-    def locate(self, query, source='browser', device='/dev/video0'):
+    def locate(self, query, source='browser', device=None):
         check_cancelled(self.host._agent_cancel)
         if source == 'camera':
-            data = self._camera_frame(device)
+            data = self._camera_frame(device if device is not None else ('0' if os.name == 'nt' else '/dev/video0'))
         elif source == 'desktop':
             data = self._desktop_frame()
         elif source == 'browser':
@@ -258,8 +258,14 @@ class VisionRuntime:
                 'next_step': 'Localizza nuovamente il prossimo controllo prima di agire.'}
 
     def _desktop_frame(self):
+        if os.name == 'nt':
+            from io import BytesIO
+            from PIL import ImageGrab
+            data = BytesIO()
+            ImageGrab.grab().save(data, format='PNG')
+            return data.getvalue()
         if not shutil.which('spectacle'):
-            raise RuntimeError('Acquisizione desktop non disponibile: installa Spectacle o usa il browser JARVIS.')
+            raise RuntimeError('Acquisizione desktop non disponibile: installa Spectacle o usa il browser Quadria.')
         with tempfile.TemporaryDirectory(prefix='jarvis-screen-') as tmp:
             path = Path(tmp) / 'screen.png'
             result = run_command(['spectacle', '-b', '--nonotify', '-o', str(path)], timeout=15,
@@ -269,6 +275,23 @@ class VisionRuntime:
             return path.read_bytes()
 
     def _camera_frame(self, device):
+        if os.name == 'nt':
+            if not re.fullmatch(r'[0-9]{1,2}', str(device)):
+                raise ValueError('Indica il numero della telecamera, per esempio 0.')
+            try:
+                import cv2
+            except ImportError as exc:
+                raise RuntimeError('Installa la telecamera con Componenti.cmd.') from exc
+            camera = cv2.VideoCapture(int(device), cv2.CAP_DSHOW)
+            try:
+                ok, frame = camera.read()
+                if ok:
+                    ok, data = cv2.imencode('.png', frame)
+                    if ok:
+                        return data.tobytes()
+                raise RuntimeError('Verifica il numero della telecamera e i permessi di Windows.')
+            finally:
+                camera.release()
         if not re.fullmatch(r'/dev/video[0-9]+', device) or not Path(device).exists():
             raise ValueError('Telecamera non disponibile.')
         if not shutil.which('ffmpeg'):

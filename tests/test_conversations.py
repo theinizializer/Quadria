@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app_config import Settings
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 from chat_store import ChatStore
 from agent_runtime import CONFIRM_PREFIX,repair_tool_history
 
@@ -21,7 +21,7 @@ class ConversationTests(unittest.TestCase):
         self.env=patch.dict(os.environ,{'XDG_DATA_HOME':str(self.root/'data')});self.env.start()
         self.home=patch('pathlib.Path.home',return_value=self.root);self.home.start()
         self.sources=patch('app_config.ROOT',self.root);self.sources.start()
-        self.host=Jarvis(settings=Settings(self.root/'config'));self.host.role='admin'
+        self.host=desktop(settings=Settings(self.root/'config'))
 
     def tearDown(self):
         self.host._shutdown();self.sources.stop();self.home.stop();self.env.stop();self.temp.cleanup()
@@ -34,7 +34,7 @@ class ConversationTests(unittest.TestCase):
         self.host.new_conversation()
         self.assertEqual(self.host._history,[])
         self.assertEqual(self.host.conversations()[0]['id'],saved_id)
-        restored=Jarvis(settings=Settings(self.root/'config'));restored.role='admin'
+        restored=desktop(settings=Settings(self.root/'config'))
         transcript=restored.open_conversation(saved_id)
         self.assertEqual(transcript[-1]['text'],'Risposta salvata')
         self.assertEqual(restored._history[0]['content'],'Ricordi questo test?')
@@ -58,7 +58,7 @@ class ConversationTests(unittest.TestCase):
         self.host.record_chat_message('Tu','Crea un file')
         self.assertTrue(self.host.process('Crea un file').startswith(CONFIRM_PREFIX))
         saved_id=self.host._chat_id
-        restored=Jarvis(settings=Settings(self.root/'config'));restored.role='admin'
+        restored=desktop(settings=Settings(self.root/'config'))
         messages=restored.open_conversation(saved_id)
         self.assertFalse(target.exists());self.assertFalse(restored.agent_task_active)
         self.assertIn('autorizzazioni',messages[-1]['text'])
@@ -111,12 +111,13 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(self.host._history[0]['content'],'token')
         self.assertIn('Token stimati',self.host._history[-1]['content'])
 
-    def test_system_prefix_does_not_change_every_minute(self):
+    def test_only_turn_timestamp_changes_between_minutes(self):
         with patch('jarvis_v10.datetime') as clock:
             clock.now.side_effect=[datetime(2026,11,2,10,0),datetime(2026,11,2,10,5)]
             first=self.host._sys_prompt();second=self.host._sys_prompt()
-        self.assertEqual(first,second)
-        self.assertIn('2026-11-02',first)
+        self.assertIn('2026-11-02 10:00:00', first)
+        self.assertIn('2026-11-02 10:05:00', second)
+        self.assertEqual(first.replace('10:00:00', '10:05:00'), second)
 
     def test_only_configured_services_are_advertised_to_every_model(self):
         self.host.settings.secrets={}

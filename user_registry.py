@@ -153,15 +153,29 @@ class UserRegistry:
         return None, None
 
     # ── creazione ───────────────────────────────────────────────────────────--
+    def require_single_admin(self):
+        admins = [key for key, user in self._users.items() if user["role"] == "admin"]
+        if len(admins) != 1 or not admins[0].strip():
+            raise ValueError('È necessario un solo amministratore.')
+        for user in self._users.values():
+            if (not isinstance(user["display"], str) or not user["display"].strip()
+                    or not re.fullmatch(r"[a-fA-F0-9]{32}\$[a-fA-F0-9]{64}", user["pin_hash"])):
+                raise ValueError('Account non valido.')
+
+    @classmethod
+    def admin_record(cls, display, pin):
+        return {cls._slug(display): {"display": display.strip(), "role": "admin",
+                                    "pin_hash": hash_pin(pin)}}
+
     def init_admin(self, display, pin):
+        # Compatibility for legacy registry callers. This never activates the application.
         with _LOCK:
             if self.has_admin:
                 return False, "admin già esistente"
-            if not (display or "").strip() or not pin:
-                return False, "nome o pin vuoto"
+            if not (display or "").strip() or not pin or self.pin_in_use(pin):
+                return False, "nome o PIN non valido"
             key = self._unique_key(display)
-            self._users[key] = {"display": display.strip(), "role": "admin",
-                                "pin_hash": hash_pin(pin)}
+            self._users[key] = next(iter(self.admin_record(display, pin).values()))
             self._save()
             return True, key
 

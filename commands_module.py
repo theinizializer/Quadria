@@ -1,5 +1,5 @@
 """
-commands_module.py — JARVIS v10
+commands_module.py — Quadria v10
 Dispatcher dei comandi vocali/testuali.
 
 Cambiamenti v10:
@@ -38,6 +38,7 @@ class CommandContext:
     tts_fn:     Callable[[str], None]           # pronuncia testo
     voice_input: Optional[Any]         = None   # VoiceInput per modalità interattive
     extra:       dict                  = field(default_factory=dict)  # dati extra
+    admin:       bool                  = False
 
     def voice_input_listen(self, timeout: float = 8.0) -> str:
         """Ascolta dal microfono se disponibile, altrimenti legge da stdin."""
@@ -54,7 +55,7 @@ class CommandContext:
 
 @dataclass
 class CommandResult:
-    """Risultato di dispatch(). handled=False → JARVIS passa al LLM."""
+    """Risultato di dispatch(). handled=False → Quadria passa al LLM."""
     handled: bool
     output:  str = ""
     action:  str = ""   # es. "exit", "sleep", "lang_changed"
@@ -67,6 +68,13 @@ class CommandResult:
     @classmethod
     def ok(cls, output: str = "", action: str = "", data: dict | None = None) -> "CommandResult":
         return cls(handled=True, output=output, action=action, data=data or {})
+
+
+class ApprovalRequest(str):
+    """Local control message. A normal string from a model or a file is just text.
+
+    Keep the existing wire format for callers that display the command as text.
+    """
 
 
 # ===========================================================================
@@ -84,7 +92,7 @@ def handle_sleep(ctx: CommandContext, match: re.Match) -> CommandResult:
 def handle_help(ctx: CommandContext, match: re.Match) -> CommandResult:
     lines = [
         "Comandi disponibili:",
-        "  esci / bye / quit         — termina JARVIS",
+        "  esci / bye / quit         — termina Quadria",
         "  standby / sleep           — pausa ascolto",
         "  cd <path>                 — cambia directory",
         "  ls / dir                  — lista file",
@@ -293,7 +301,7 @@ def dispatch(ctx: CommandContext) -> CommandResult:
     Tenta di abbinare l'input utente a un comando locale.
     Returns:
         CommandResult con handled=True  → l'handler ha gestito il comando
-        CommandResult con handled=False → JARVIS deve passare al LLM
+        CommandResult con handled=False → Quadria deve passare al LLM
     """
     raw = ctx.raw.strip().lstrip("/")
     if not raw:
@@ -302,6 +310,8 @@ def dispatch(ctx: CommandContext) -> CommandResult:
     for pattern, handler in _COMMANDS:
         match = pattern.match(raw)
         if match:
+            if handler in (handle_cd, handle_memory_show, handle_memory_save, handle_lang) and not ctx.admin:
+                return CommandResult.ok(output="Operazione riservata all’amministratore. Usa la sessione di scrittura.")
             try:
                 return handler(ctx, match)
             except Exception as e:

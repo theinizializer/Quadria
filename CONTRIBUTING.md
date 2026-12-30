@@ -1,29 +1,18 @@
-# Contributing to Jarvis
+# Contributing to Quadria
 
-Thank you for considering contributing to Jarvis! Here are some guidelines to help you get started.
+Describe the problem, your operating system and Python version, the steps you took and what you expected. For voice or vision issues, include the selected engine and device type. Use a temporary profile when recording screenshots or a video. Remove credentials, account names, chat contents and private paths from reports.
 
-## Reporting Bugs
-If you encounter any bugs, please report them by opening an issue in the GitHub repository. Make sure to provide:
-- A clear and descriptive title.
-- A detailed description of the issue, including steps to reproduce it.
-- Any relevant screenshots or code snippets if applicable.
+## Test a change
 
-## Suggesting Features
-We welcome feature suggestions! Please open an issue to propose new features. Include:
-- A descriptive title for the feature.
-- A detailed explanation of the feature, including why it would be beneficial.
+Create a branch from `main` and use a clean checkout. On Linux, check the installer and run the test suite from the repository root.
 
-## Submitting Pull Requests
-To submit a pull request (PR):
-1. Fork the repository.
-2. Create a new branch for your feature or bug fix. 
-3. Commit your changes, ensuring that your commit messages are clear and descriptive.
-4. Push your changes to your forked repository.
-5. Open a pull request against the `main` branch of the original repository.
+```sh
+./install.sh --dry-run
+python3 -B -m unittest discover -s tests -v
+```
 
-## Code Style Requirements
-- Follow the existing coding style used in the project.
-- Ensure that your code is properly formatted (use a code formatter if available).
-- Write clear and concise comments to explain complex logic.
+The Tk tests need a display. For a virtual session, use `xvfb-run -a python3 -B -m unittest discover -s tests`. Discord tests require the optional dependencies in `requirements-discord.txt`. Windows integration tests run with a Windows interpreter. Two hardware workshop tests require a separately provisioned KyGlove firmware baseline. Do not commit the firmware, any local configuration, model weights, runtime directories or account files.
 
-We look forward to your contributions! Thank you for helping us improve Jarvis!
+## Submit a pull request
+
+Explain the user-visible change, include the commands you tested and note any platform you could not verify. Keep installation instructions current when changing dependencies. Target `main` for Quadria. The older Jarvis branches are historical snapshots.

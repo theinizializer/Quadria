@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app_config import Settings
 from agent_runtime import CONFIRM_PREFIX
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 from provider_fallback import LocalOllama, ProviderFailure, provider_messages,quota_details,ContextBudgetExceeded
 from task_io import TaskCancelled
 
@@ -31,7 +31,7 @@ class FallbackTests(unittest.TestCase):
         self.env.start()
         self.roots = patch('app_config.ROOT', self.home); self.roots.start()
         self.home_patch = patch('pathlib.Path.home', return_value=self.home); self.home_patch.start()
-        self.host = Jarvis(settings=Settings(self.home/'config'))
+        self.host = desktop(settings=Settings(self.home/'config'))
         self.host.role = 'admin'
         self.host._cfg.update(provider='groq', model='groq-model', auto_fallback=True)
         self.host._prepare_local_model = Mock(return_value='local-with-tools')

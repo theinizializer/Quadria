@@ -338,8 +338,8 @@ def setup_secrets_interactive(dest_dir: Path) -> dict:
         print()
 
     # ── Configurazione PIN di sessione ────────────────────────────────────────
-    print("  ─── PIN di sessione JARVIS ───────────────────────────")
-    print("  Protegge JARVIS da accessi non autorizzati al terminale.")
+    print("  ─── PIN di sessione Quadria ───────────────────────────")
+    print("  Protegge Quadria da accessi non autorizzati al terminale.")
     print("  Verrà chiesto dopo il banner all'avvio e con /dormi.\n")
 
     pin_type_choice = input("  Tipo: [1] PIN numerico  [2] Password  [3] Frase  (invio=salta): ").strip()

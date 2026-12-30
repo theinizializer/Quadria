@@ -10,9 +10,9 @@ class VoiceTurnTests(unittest.TestCase):
     def session(self,engine):
         session=VoiceSession.__new__(VoiceSession)
         session.user,session.lang='owner','it'
-        session.host=SimpleNamespace(session_user='owner',_cfg={'lang':'it'},_tts_engine=engine,events=queue.Queue())
+        session.host=SimpleNamespace(session_user='owner',voice_sleeping=False,_cfg={'lang':'it'},_tts_engine=engine,events=queue.Queue())
         session.input=SimpleNamespace(_wait_whisper=lambda _:True,_model=None,
-            capture_continuous=Mock(return_value=object()),_transcribe=lambda *_:'ciao')
+            capture_continuous=Mock(return_value=object()),_transcribe=lambda *_, **kw:'ciao')
         session.speaker=SimpleNamespace(match_profile=Mock(return_value=(True,.9)))
         return session
 

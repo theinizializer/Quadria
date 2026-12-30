@@ -1,0 +1,21 @@
+1 ICON "jarvis.ico"
+1 VERSIONINFO
+FILEVERSION 10,10,1,0
+PRODUCTVERSION 10,10,1,0
+FILETYPE 1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041004B0"
+    BEGIN
+      VALUE "FileDescription", "Quadria per Windows\0"
+      VALUE "ProductName", "Quadria Desktop\0"
+      VALUE "FileVersion", "10.10.1\0"
+      VALUE "OriginalFilename", "Quadria.exe\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x410, 1200
+  END
+END

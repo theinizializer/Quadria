@@ -1,0 +1,160 @@
+﻿Quadria Desktop 10.10  |  Windows x64 e AtlasOS
+==============================================
+
+PRIMO AVVIO
+
+1. Estrai tutto lo ZIP in una cartella locale in cui puoi scrivere.
+   Mantieni Quadria.exe accanto alle cartelle app e runtime.
+2. Con il tuo normale account Windows avvia Installa.cmd.
+   Scegli la lingua e inserisci nome, password e conferma della password.
+   Se esiste già un amministratore valido viene conservato insieme agli ospiti.
+3. Attendi la conferma di installazione e apri Quadria.exe.
+   Accedi con la password di Quadria.
+4. Scrivi "info pc" nella chat. Per vedere gli strumenti scrivi "strumenti".
+   Questi due comandi funzionano anche senza Internet e senza modello IA.
+
+Il pacchetto contiene Python 3.12 x64, Tk e curl. Puoi usarlo senza WSL,
+senza installare Python e senza modificare servizi o protezioni di Windows.
+Il programma di avvio è privo di firma digitale.
+
+INTERFACCIA
+
+La lingua iniziale dell'interfaccia è l'inglese. In Settings il selettore
+in alto permette di passare subito a Italiano o Português. La lingua delle
+risposte si sceglie in Models and services > Response language.
+
+In Settings > Voice, Speech recognition language segue la lingua delle
+risposte oppure usa una lingua scelta separatamente. La verifica della
+voce è specifica per ogni lingua e può richiedere una nuova registrazione.
+Additional wake phrase accetta da una a cinque parole. Per esempio, con
+Português puoi impostare Coração e dire «Olá, Coração, como está?».
+Premi Save voice settings. Per rimuovere il richiamo, svuota il campo
+e salva. Restano validi «Hey Quadria», «Hey Quadri» e «Hey Jarvis».
+In standby il microfono resta attivo per riconoscere il richiamo.
+La precisione dipende anche dalla qualità della trascrizione.
+
+Il nucleo si riduce quando inizia la conversazione. Le scorciatoie Modello,
+Strumenti e Guardiano aprono i rispettivi pannelli. In Impostazioni >
+Aspetto puoi scegliere i colori e ridurre o disattivare le animazioni.
+
+Puoi provare i sei temi e scegliere otto colori con la ruota o un codice
+esadecimale. In Aspetto scegli separatamente il centro per chat e voce.
+Il centro vocale predefinito è il quadrifoglio. Le liane ondeggiano e si
+ritirano in standby mentre le foglie si separano attorno alla luna.
+Con Scintilla o Vuoto si divide invece l'anello.
+I pulsanti Chat, Voce e Standby simulano gli stati senza usare il microfono.
+Premi Salva aspetto per confermare. In voce puoi dire "dormi" e poi
+"Ehi Quadria" per risvegliare il nucleo. Il richiamo "Jarvis" resta valido.
+
+L'icona della barra laterale mostra o nasconde le conversazioni.
+Ctrl+F cerca nei messaggi. Ctrl+N crea una nuova chat.
+Invio invia il messaggio. Maiusc+Invio va a capo.
+
+CHAT CON UN MODELLO
+
+Apri Impostazioni > Modelli e servizi oppure premi Ctrl+S.
+
+- Se usi un provider online, selezionalo e inserisci la tua chiave API.
+  Scegli un modello disponibile per il tuo account.
+- Se usi Ollama, avvialo con un modello locale che supporti gli strumenti.
+  Il server predefinito è http://127.0.0.1:11434. Premi "Carica modelli"
+  e scegli quello che vuoi usare. Ollama e i modelli sono separati dallo ZIP.
+
+Premi "Verifica chat", poi "Salva modifiche". Il provider riceve messaggi
+e risultati degli strumenti. Se vuoi usare un solo servizio, disattiva
+"Fallback automatico" nella stessa pagina.
+
+ACCOUNT E DATI
+
+Il primo amministratore si registra solo con Installa.cmd. Servono un nome
+e una password di almeno 6 caratteri digitata due volte. Se annulli o se
+l’installazione non riesce, riesegui Installa.cmd. Senza conferma e registro
+validi né Quadria.exe né Terminale.cmd consentono di accedere.
+
+Per aggiungere ospiti dopo l’accesso apri Impostazioni > Personalizzazione >
+Gestisci utenti e PIN > Aggiungi utente e conferma la password amministrativa.
+Conserva una copia privata di users.json e install-state.json insieme.
+I comandi rimangono soggetti ai permessi del tuo utente Windows.
+
+Puoi aprire %LOCALAPPDATA%\JARVIS da Impostazioni > Manutenzione.
+Config contiene impostazioni, account e chiavi dei servizi salvate con
+la protezione dati di Windows. Data contiene chat, memoria e profili vocali.
+Tieni privata questa cartella. I campi personalizzati dei server MCP restano
+in config.json. Per aggiornare il programma, chiudilo ed estrai la nuova
+versione in un'altra cartella e avvia Installa.cmd. I dati del profilo restano sul PC.
+
+VOCE, BROWSER E TELECAMERA
+
+In Impostazioni → Voce (Settings → Voice) l’amministratore può configurare
+separatamente l’ascolto e la lettura delle risposte. Premi Salva voce per
+usare le scelte dal prossimo ascolto. Le preferenze valgono per questa
+installazione. I profili vocali restano separati per utente e lingua.
+
+Su Linux usa ./install.sh --voice per installare le dipendenze vocali.
+Su Windows chiudi Quadria, apri Componenti.cmd e scegli 1 per il microfono.
+Per la sola lettura locale scegli 3. Per usare entrambi esegui le due
+installazioni. I modelli si scaricano a parte e restano sul PC.
+
+Come punto di partenza, su un PC con poca RAM prova Tiny o Base con
+ricerca Rapida e CPU. Per una risposta veloce prova Small. Per frasi più
+difficili confronta Medium, Large v3 Turbo e Large v3 sulla tua voce.
+Rapida, Bilanciata e Accurata usano rispettivamente 1, 3 e 5 ipotesi di
+decodifica. Più ipotesi possono aumentare l’attesa.
+
+Con CPU, faster-whisper usa int8 e scarica il modello al primo ascolto.
+Se il primo download impiega più di un minuto, attendi il completamento
+e riattiva il microfono. In Automatico, Quadria prova Vulkan quando trova
+il modello Q5 già pronto e altrimenti usa faster-whisper. Con GPU · Vulkan
+premi prima Scarica e prova GPU. Il pulsante indica la dimensione in MB
+del download Q5 e usa un secondo di silenzio per verificare il dispositivo.
+Il tempo include il caricamento. Il microfono resta spento durante la prova.
+
+Il pacchetto x64 include whisper.cpp 1.9.6 con Vulkan. Serve un driver
+compatibile. In caso di errore Quadria riprova sulla CPU. L’attività
+indica quale motore ha elaborato la frase. I formati di CPU e GPU sono
+diversi, quindi un cambio può richiedere un secondo download. Su Linux il
+binario in bin/whisper-cli dipende dalle librerie Vulkan, libgomp e C++
+del sistema. La CPU con faster-whisper può funzionare anche senza Vulkan.
+
+Kokoro legge le risposte in locale. INT8 occupa circa 121 MB e FP32
+circa 354 MB, inclusi 28 MB di voci condivise. Scegli un timbro e una
+velocità da 0,8× a 1,2×. Scarica e ascolta usa una frase di esempio
+nella lingua delle risposte. Ci sono Sara e Nicola in italiano, voci
+inglesi, francesi, spagnole e voci in portoghese brasiliano. Ogni lingua
+ricorda il proprio timbro. Se cambi la lingua delle risposte, controlla
+il timbro nella scheda Voce. Per le lingue non supportate, scegli
+esplicitamente un altro motore. Con gTTS il testo da leggere viene
+inviato a Google, anche durante l’ascolto dell’esempio.
+
+La versione standard di Kokoro usa la CPU. In Automatico o GPU, se è
+già disponibile un provider ONNX Runtime per CUDA, DirectML o ROCm,
+Quadria prova anche quello. In caso di errore la sintesi resta locale
+sulla CPU. I pacchetti non installano driver video.
+
+I file Q5 e Kokoro vanno nella cartella speech dei dati di Quadria.
+Il programma controlla dimensione e SHA-256 prima di usare i modelli.
+Non include registrazioni, pesi né credenziali nell’installer.
+
+Per i componenti aggiuntivi chiudi Quadria, apri Componenti.cmd e scegli
+1 per il microfono, 2 per Chromium e telecamera, 3 per Kokoro.
+Servono Internet e spazio disponibile. La voce può richiedere diversi GB.
+Al primo ascolto la CPU può scaricare il modello Whisper. Per la modalità vocale
+crea prima il tuo account, poi verifica il microfono e registra la voce.
+Per le analisi visive configura un provider in Visione e browser. Le immagini
+richieste vengono inviate al provider configurato.
+
+SE QUALCOSA MANCA
+
+- Avvia Diagnostica.cmd per controllare i componenti di base offline.
+- Terminale.cmd avvia la modalità testo. Per provare un comando scrivi
+  "run ver". Il terminale usa cmd.exe. Leggi i dettagli prima di autorizzare.
+- Se il microfono o la telecamera non rispondono, controlla il dispositivo
+  e l'accesso delle app desktop nelle impostazioni di privacy di Windows.
+  Su installazioni modificate di Windows alcuni componenti possono mancare.
+- Le funzioni legate a KDE e le competenze personali del sistema Linux
+  originale sono escluse. Il nucleo fluttuante usa le finestre di Windows.
+
+Il pacchetto è stato provato su Linux tramite Wine con il runtime Windows.
+La prova su un PC Windows o AtlasOS reale e sulle sue periferiche resta da fare.
+Licenze e note dei componenti sono in runtime\LICENSE.txt, runtime\curl
+e nelle cartelle *.dist-info sotto runtime\Lib\site-packages.

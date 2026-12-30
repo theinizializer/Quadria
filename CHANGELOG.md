@@ -1,10 +1,17 @@
 # Changelog
 
-All notable changes to JARVIS are documented here.
+## Quadria Desktop 10.10 · 30 December 2026
 
-## 10.10 — Desktop Linux
+- Added the Windows x64 application, a portable build recipe and a source installer alongside the Linux desktop.
+- Added first-run administrator setup, account migration, automatic locking and separate guest sessions.
+- Added English, Italian and Portuguese interface options and separate language settings for replies and speech recognition.
+- Added the animated clover, six appearance presets and motion controls.
+- Added Whisper recognition options, local Kokoro speech and configurable wake phrases.
+- Preserved existing profile paths and the Linux `jarvis` command for upgrades.
 
-Interfaccia desktop, skill KyGlove, installazione per utente e supporto a più provider. La v9 è archiviata in `old-v9`.
+## Jarvis Desktop 10.10 · Linux
+
+The [archived desktop version](https://github.com/theinizializer/Jarvis/tree/jarvis-v10) introduced a per-user installer, multi-provider chat and KyGlove integration. [Version 9](https://github.com/theinizializer/Jarvis/tree/old-v9) is also available.
 
 ## [6.0.0] — 2025-04-02
 

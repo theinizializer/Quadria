@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from app_config import Settings
 from discord_runtime import DiscordRuntime
 from email_module import JarvisEmailMixin
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 from jarvis_secrets import CRYPTO_OK, SecretsManager
 
 
@@ -197,7 +197,7 @@ class DiscordConversationTests(unittest.TestCase):
         self.root=Path(self.tmp.name)
         self.env=patch.dict(os.environ,{'XDG_DATA_HOME':str(self.root/'data')})
         self.env.start()
-        self.host=Jarvis(settings=Settings(self.root/'config'))
+        self.host=desktop(settings=Settings(self.root/'config'))
 
     def tearDown(self):
         self.host._shutdown();self.env.stop();self.tmp.cleanup()

@@ -1,0 +1,10 @@
+# CPython 3.12 x64. Resemblyzer is installed separately using the prebuilt webrtcvad-wheels module.
+faster-whisper>=1.2.1,<2
+sounddevice>=0.5,<1
+soundfile>=0.13,<1
+numpy>=1.26,<3
+webrtcvad-wheels>=2.0.14,<3
+scipy>=1.12,<2
+librosa>=0.10,<1
+torch>=2.6,<3
+setuptools>=77,<81

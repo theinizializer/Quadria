@@ -1,5 +1,6 @@
 """Small retained vector scene rendered with Cairo antialiasing into a Tk canvas."""
 import math
+import sys
 import tkinter as tk
 
 try:
@@ -91,7 +92,10 @@ class VectorScene:
             font = options.get('font', ('Noto Sans', 10))
             context.translate(x, y)
             context.rotate(-math.radians(options.get('angle', 0)))
-            context.select_font_face(font[0], cairo.FONT_SLANT_NORMAL,
+            family = font[0]
+            if sys.platform == 'win32':
+                family = {'Noto Sans Mono': 'Consolas', 'Noto Sans': 'Segoe UI'}.get(family, family)
+            context.select_font_face(family, cairo.FONT_SLANT_NORMAL,
                                      cairo.FONT_WEIGHT_BOLD if 'bold' in font else cairo.FONT_WEIGHT_NORMAL)
             context.set_font_size(abs(font[1]) * (96 / 72 if font[1] > 0 else 1))
             xb, yb, width, height, _, _ = context.text_extents(text)
@@ -152,7 +156,6 @@ class VectorScene:
         pixels = self._surface.get_data()
         rgb = bytearray(width * height * 3)
         # Cairo RGB24 is native endian; Tk's binary PPM expects RGB byte order.
-        import sys
         offsets = (2, 1, 0) if sys.byteorder == 'little' else (1, 2, 3)
         for channel, offset in enumerate(offsets):
             rgb[channel::3] = pixels[offset::4]

@@ -14,7 +14,7 @@ from urllib.error import HTTPError,URLError
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app_config import Settings
 from api_key_pool import save_key,remove_key,move_key,enable_primary,credentials,entries,secret_ref
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 from agent_runtime import CONFIRM_PREFIX
 from provider_fallback import ProviderFailure,ContextBudgetExceeded
 from task_io import TaskCancelled
@@ -32,7 +32,7 @@ class ApiKeyTests(unittest.TestCase):
         self.sources=patch('app_config.ROOT',self.root);self.sources.start()
         self.settings=Settings(self.root/'cfg');self.settings.secrets={'GROQ_API_KEY':'synthetic-primary-key'}
         self.settings.values.update(provider='groq',model='openai/gpt-oss-120b',auto_fallback=False,groq_retry_wait=0)
-        self.host=Jarvis(settings=self.settings);self.host.role='admin'
+        self.host=desktop(settings=self.settings)
 
     def tearDown(self):
         self.host._shutdown();self.sources.stop();self.home.stop();self.env.stop();self.temp.cleanup()

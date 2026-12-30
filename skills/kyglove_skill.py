@@ -7,7 +7,6 @@ class KyGloveSkill(JarvisSkill):
     name = "KyGlove"
     description = "Firmware additivo, test, diagnostica e aggiornamenti OTA del KyGlove ESP32-S3"
     version = "2.0"
-    author = "Radostin"
     icon = "🦾"
 
     system_prompt_addon = f"""

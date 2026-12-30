@@ -5,6 +5,11 @@ import re
 
 def physical_microphones(microphones):
     physical, aliases = {}, []
+    # Different sound-server ports can share ALSA card/device metadata.
+    routes = {}
+    for mic in microphones:
+        if mic.get('source') == 'pactl' and mic.get('physical_id'):
+            routes.setdefault(mic['physical_id'], set()).add(mic.get('pa_name', mic.get('name', '')))
     # Prefer the sound server route when it and ALSA expose the same hardware.
     for mic in sorted(microphones, key=lambda item:item.get('source') != 'pactl'):
         name = mic.get('name', '')
@@ -15,6 +20,10 @@ def physical_microphones(microphones):
         if match:
             identity = f'alsa:{match[1]}:{match[2]}'
         if identity:
+            if mic.get('source') == 'sd' and identity in routes:
+                continue
+            if mic.get('source') == 'pactl' and len(routes.get(identity, ())) > 1:
+                identity = identity + ':' + mic.get('pa_name', name)
             physical.setdefault(identity, {**mic, 'physical_id': identity})
         elif name.casefold() in {'default', 'pipewire', 'pulse'}:
             aliases.append(mic)

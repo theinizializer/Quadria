@@ -8,16 +8,44 @@ from copy import deepcopy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+WINDOWS = os.name == 'nt'
+
+def windows_root():
+    base = os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local'
+    return Path(base) / 'JARVIS'
+
+def curl_executable():
+    import shutil
+    import sys
+    if WINDOWS:
+        bundled = Path(sys.prefix) / 'curl' / 'bin' / 'curl.exe'
+        if bundled.is_file():
+            return str(bundled)
+        from windows_support import system_dir
+        native = system_dir() / 'curl.exe'
+        return str(native) if native.is_file() else None
+    return shutil.which('curl')
 
 def config_dir():
+    if WINDOWS:
+        return windows_root() / 'Config'
     return Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'jarvis'
 
 def data_dir():
+    if WINDOWS:
+        return windows_root() / 'Data'
     return Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'jarvis-data'
 
 def desktop_dir():
     """Resolve the user's configured Desktop/Scrivania without invoking a shell."""
     home = Path.home()
+    if WINDOWS:
+        # CSIDL_DESKTOPDIRECTORY follows a Desktop redirected to OneDrive.
+        import ctypes
+        buffer = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buffer) == 0 and buffer.value:
+            return Path(buffer.value)
+        return home / 'Desktop'
     configured = os.environ.get('XDG_DESKTOP_DIR', '').strip().strip('"')
     user_dirs = config_dir().parent / 'user-dirs.dirs'
     if not configured and user_dirs.is_file():
@@ -42,8 +70,9 @@ def atomic_write(path, text, mode=0o600):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
     try:
-        os.fchmod(fd, mode)
         with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            if not WINDOWS:
+                os.fchmod(stream.fileno(), mode)
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
@@ -62,15 +91,18 @@ RESPONSE_TONES = {
 DEFAULTS = {
     'provider': 'ollama', 'model': 'llama3.2',
     'ollama_host': 'http://127.0.0.1:11434', 'lang': 'it',
+    'ui_language': 'en', 'voice_language': '', 'extra_wake_word': '',
     'tts': False, 'stt': False, 'microphone': None,
+    'whisper_model': '', 'speech_device': 'auto', 'speech_beam': 1,
+    'tts_engine': None, 'kokoro_voices': {}, 'kokoro_speed': 1.0,
     'session_lock_enabled':True,'session_lock_minutes':2,
     'voice_standby_enabled':True,'voice_standby_minutes':2,
     'discord_allowed_users': [], 'discord_all_channel_messages': False,'discord_enabled':False,
     'vision_provider': 'nvidia', 'vision_models': {},
     'active_profile': 'default',
-    'profiles': {'default': {'name': 'Radostin', 'personality': 'Composto, preciso, ironia asciutta.'}},
+    'profiles': {'default': {'name': 'User', 'personality': 'Composto, preciso, ironia asciutta.'}},
     'skills': {}, 'mcp_servers': {},
-    'provider_models': {}, 'nvidia_thinking': False, 'motion': 'full', 'hud_theme': 'Blu ionico', 'hud_color': '#68DBFF', 'hud_glow': 55, 'ui_background': '#050911',
+    'provider_models': {}, 'nvidia_thinking': False, 'motion': 'full', 'hud_theme': 'Blu ionico', 'hud_color': '#68DBFF', 'hud_glow': 55, 'ui_background': '#0B0E16',
     'provider_keys': {}, 'provider_primary_key_enabled': {},
     'auto_fallback': True, 'ollama_autostart': True,
     'ollama_timeout': 300,
@@ -118,7 +150,7 @@ def read_env(path):
 
 class Settings:
     def __init__(self, directory=None):
-        self._use_legacy_services = directory is None
+        self._use_legacy_services = directory is None and not WINDOWS
         self._legacy_services = None
         self.legacy_service_error = ''
         self.directory = Path(directory) if directory else config_dir()
@@ -131,10 +163,17 @@ class Settings:
             self.values.update(loaded)
         # Legacy config is read once; all future skill writes use config.json.
         old = ROOT / 'config/skills_config.json'
-        if not self.values['skills'] and old.is_file():
+        if not WINDOWS and not self.values['skills'] and old.is_file():
             self.values['skills'] = json.loads(old.read_text(encoding='utf-8'))
-        self.secrets = read_env(ROOT / '.env')
-        self.secrets.update(read_env(self.directory / '.env'))
+        self.secret_path = self.directory / ('services.dpapi' if WINDOWS else '.env')
+        if WINDOWS:
+            self.secrets = {}
+            if self.secret_path.is_file():
+                from windows_support import load_services
+                self.secrets = load_services(self.secret_path)
+        else:
+            self.secrets = read_env(ROOT / '.env')
+            self.secrets.update(read_env(self.secret_path))
         # Process environment takes priority at launch (not after an explicit UI save).
         for key in set(SERVICE_FIELDS) | set(self.secrets):
             if key in os.environ:
@@ -183,7 +222,12 @@ class Settings:
             if '\n' in value or '\r' in value:
                 raise ValueError('I valori dei servizi devono occupare una sola riga')
         # Never interpolate or execute .env as a shell program.
-        atomic_write(self.directory / '.env', ''.join(f'{k}={v}\n' for k, v in sorted(merged.items())))
+        if WINDOWS:
+            from windows_support import protect_services
+            content = protect_services(merged)
+        else:
+            content = ''.join(f'{k}={v}\n' for k, v in sorted(merged.items()))
+        atomic_write(self.secret_path, content)
         self.secrets = merged
         self.apply_environment()
 

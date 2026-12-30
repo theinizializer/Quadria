@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 from skills import kyglove_workshop as w
 from skills.kyglove_device import Device
 from app_config import Settings
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 
 
 class WorkshopTests(unittest.TestCase):
@@ -50,7 +50,7 @@ class WorkshopTests(unittest.TestCase):
 
     def test_agent_skill_and_clock_permissions(self):
         with tempfile.TemporaryDirectory() as tmp:
-            host=Jarvis(settings=Settings(Path(tmp)))
+            host=desktop(settings=Settings(Path(tmp)))
             try:
                 host.role='admin'
                 host.session_user='test-admin'

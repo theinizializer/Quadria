@@ -1,4 +1,4 @@
-"""Segmented signal core for the native JARVIS Canvas.
+"""Segmented signal core for the native Quadria Canvas.
 
 Layout (outside in): tick ring, six module arcs, a slow middle ring and an inner
 waveform ring.  Every visual change is driven by real application state: the
@@ -30,7 +30,7 @@ MUTED = '#8EA1B4'
 
 STATES = {
     'idle': 'In attesa',
-    'sleeping': 'Standby · hey JARVIS',
+    'sleeping': 'Standby · Ehi Quadria',
     'listening': 'Acquisizione vocale',
     'working': 'Elaborazione',
     'provider': 'Modello in elaborazione',
@@ -62,6 +62,10 @@ ACTIVE = {
 
 RING_POINTS = 96
 
+# Angles in the drawing plane, measured counterclockwise from the right.
+# The Tk and Cairo renderers share these limits for both drawing and input.
+SECTORS = {'modello': (138, 174), 'strumenti': (201, 239), 'guardiano': (317, 350)}
+
 
 def mix(foreground, background, amount):
     """Blend two #RRGGBB colours; amount=1 gives the foreground."""
@@ -73,8 +77,13 @@ def mix(foreground, background, amount):
 class HudCore:
     """Segmented core projected onto the instrument plane."""
 
-    def __init__(self, canvas, theme='Blu ionico'):
+    def __init__(self, canvas, theme='Blu ionico', *, captions=True, interactive=False):
         self.canvas = vector_scene(canvas)
+        self.captions = captions
+        self.interactive = interactive and captions
+        self.highlighted = None
+        self.pressed = False
+        self.action_boxes = {}
         self.geometry = None
         self.last_frame = None
         self.memory_percent = None
@@ -103,7 +112,7 @@ class HudCore:
         if hasattr(self.canvas, 'present'):
             self.canvas.present(*self.geometry)
 
-    def set_theme(self, name, color=None, glow=55, background=BG):
+    def set_theme(self, name, color=None, glow=55, background=BG, palette=None):
         self.background = background
         self.canvas.configure(background=background)
         self.accent, self.blue, self.pulse = HUD_THEMES.get(name, HUD_THEMES['Blu ionico'])
@@ -111,6 +120,9 @@ class HudCore:
             self.accent = mix('#FFFFFF', color, .29)
             self.blue = mix(color, self.background, .78)
             self.pulse = mix('#FFFFFF', color, .12)
+        self.palette = palette or {}
+        if palette:
+            self.accent, self.blue, self.pulse = palette['accent'], palette['middle'], palette['left']
         self.glow_strength = max(0, min(100, glow)) / 100 if isinstance(glow, (int, float)) else .55
         self.line, self.plate, self.grid = LINE, PLATE, GRID
         if self.accent != CYAN or background != BG:
@@ -128,11 +140,23 @@ class HudCore:
         c.delete('field')
         self.geometry = (width, height)
         self.last_frame = None
-        self.labels_on = width >= 530 and height >= 164
+        self.labels_on = self.captions and width >= 620 and height >= 240
         self.cx = width * (.48 if self.labels_on else .50)
         self.cy = height * (.53 if self.labels_on else .50)
         max_radius = width * .21 if self.labels_on else width / 2 - 12
         self.radius = R = max(18.0, min(max_radius, height * .37 if self.labels_on else height / 2 - 14))
+        self.action_boxes.clear()
+        self.action_labels = {}
+        self.action_marks = {}
+        self.highlighted = None
+        self.pressed = False
+        compact = self.interactive and not self.labels_on
+        if compact:
+            # Leave room for three tap targets after the first message, or
+            # when the archive narrows the chat on a small screen.
+            self.action_left = width - max(118, min(164, width * .26)) - 14
+            self.cx = min(width * .5, self.action_left * .55)
+            self.radius = R = max(16, min(R, (self.action_left - self.cx - 14) / 1.12))
         cx, cy = self.cx, self.cy
         self._cos = [math.cos(2 * math.pi * k / RING_POINTS) for k in range(RING_POINTS + 1)]
         self._sin = [math.sin(2 * math.pi * k / RING_POINTS) for k in range(RING_POINTS + 1)]
@@ -164,7 +188,7 @@ class HudCore:
 
         # Module arcs, nodes and labels.
         arc_r = R * .77
-        self.arcs, self.nodes, self.names = [], [], []
+        self.arcs, self.nodes, self.names = [], [], {}
         for index, (key, label) in enumerate(MODULES):
             centre = 90 - 60 * index
             self.arcs.append(c.create_arc(cx - arc_r, cy - arc_r, cx + arc_r, cy + arc_r,
@@ -178,10 +202,13 @@ class HudCore:
             if self.labels_on:
                 c.create_line(lx, ly + 9, width - 15, ly + 9, fill=self.line, tags='field')
                 c.create_line(lx - 9, ly - 5, lx - 9, ly + 5, fill=self.blue, tags='field')
-            self.names.append(c.create_text(lx, ly, text=label, anchor='w', fill=MUTED,
-                                            font=('Noto Sans Mono', 9),
-                                            state='normal' if self.labels_on else 'hidden',
-                                            tags='field'))
+                if self.interactive and key in SECTORS:
+                    half = min(11, height * .04)
+                    self.action_boxes[key] = (width * .76, ly - half, width - 12, ly + half)
+                    self._action_arrow(key, width - 26, ly)
+            self.names[key] = c.create_text(lx, ly, text=label, anchor='w', fill=MUTED,
+                                             font=('Noto Sans Mono', 9),
+                                             state='normal' if self.labels_on else 'hidden', tags='field')
         self._module_style = [None] * len(MODULES)
 
         # Rings, glow underneath the crisp line.
@@ -199,10 +226,24 @@ class HudCore:
         self.centre = c.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill=self.accent, outline='', tags='field')
         self.orbit = c.create_arc(cx-R*1.08,cy-R*1.08,cx+R*1.08,cy+R*1.08,
                                   start=0,extent=32,style='arc',outline=self.accent,width=2,tags='field')
-        c.create_text(16, 13, text='JARVIS / STAZIONE OPERATIVA' if self.labels_on else 'JARVIS / HUD',
-                      anchor='nw', fill=self.accent, font=('Noto Sans Mono', 9, 'bold'), tags='field')
+        if self.captions:
+            c.create_text(16, 13, text='STAZIONE OPERATIVA' if self.labels_on else 'NUCLEO',
+                          anchor='nw', fill=self.accent, font=('Noto Sans Mono', 9, 'bold'), tags='field')
+        if not self.captions or (not self.labels_on and width >= 480 and not compact):
+            # Short registration marks frame the same core used in conversation.
+            for side in (-1, 1):
+                start = cx + side * (R * 1.14 + 12)
+                end = cx + side * (width / 2 - 8)
+                c.create_line(start, cy, end, cy, fill=self.line, tags='field')
+                for i in range(5):
+                    x = start + side * i * 7
+                    c.create_line(x, cy - 2, x, cy + 2, fill=self.blue, tags='field')
+        if self.labels_on:
+            self._draw_sectors()
+        elif compact:
+            self._draw_shortcuts(width, height)
         self.status = c.create_text(16, height - 13, anchor='sw',
-                                    font=('Noto Sans', 11, 'bold'), tags='field')
+                                    font=('Noto Sans', 9 if compact and width < 500 else 11, 'bold'), tags='field')
         self.tick(0, motion='off')
 
     def _draw_console(self, width, height):
@@ -240,23 +281,6 @@ class HudCore:
         self.update_telemetry(self.memory_percent)
 
         cx, cy, radius = self.cx, self.cy, self.radius
-        if height >= 220:
-            for start, end, key in ((138, 174, 'modello'), (201, 239, 'strumenti'),
-                                    (317, 350, 'guardiano')):
-                points = []
-                for ring, angles in ((.77, range(start, end + 1, 3)),
-                                     (1.32, range(end, start - 1, -3))):
-                    for angle in angles:
-                        theta = math.radians(angle)
-                        points.extend((cx + radius * ring * math.cos(theta),
-                                       cy - radius * ring * math.sin(theta)))
-                self.sectors[key] = c.create_polygon(*points, fill=self.plate, outline=self.blue, tags='field')
-                theta = math.radians((start + end) / 2)
-                c.create_text(cx + radius * 1.11 * math.cos(theta),
-                              cy - radius * 1.11 * math.sin(theta),
-                              text=key.upper(), angle=(start + end) / 2 % 180 - 90,
-                              fill=self.accent, font=('Noto Sans Mono', 8), tags='field')
-
         edge = width * .76
         c.create_line(cx + radius * .62, cy - radius * .54, edge - 20, height * .27,
                       edge, height * .27, fill=self.blue, tags='field')
@@ -264,6 +288,87 @@ class HudCore:
                            outline=self.line, tags='field')
         c.create_text(width * .78, height * .24, text='MODULI / STATO', anchor='w',
                       font=('Noto Sans Mono', 9, 'bold'), fill=self.accent, tags='field')
+
+    def _draw_sectors(self):
+        # Draw on top of the rings so the moving arcs never cross the lettering.
+        c, r = self.canvas, self.radius
+        for key, (start, end) in SECTORS.items():
+            points = []
+            angles = [math.radians(start + (end - start) * i / 18) for i in range(19)]
+            for ring, sequence in ((.98, angles), (1.36, reversed(angles))):
+                for theta in sequence:
+                    points.extend((self.cx + r * ring * math.cos(theta),
+                                   self.cy - r * ring * math.sin(theta)))
+            self.sectors[key] = c.create_polygon(*points, fill=self.plate, outline=self.blue, tags='field')
+            middle = (start + end) / 2
+            self.action_labels[key] = c.create_text(
+                self.cx + r * 1.17 * math.cos(math.radians(middle)),
+                self.cy - r * 1.17 * math.sin(math.radians(middle)),
+                text=key.upper(), angle=middle % 180 - 90, fill=self.accent,
+                font=('Noto Sans Mono', -11 if r >= 102 else -10, 'bold'), tags='field')
+
+    def _action_arrow(self, key, x, y):
+        self.action_marks[key] = self.canvas.create_line(
+            x - 3, y - 4, x + 1, y, x - 3, y + 4, width=2, fill=self.accent, tags='field')
+
+    def _draw_shortcuts(self, width, height):
+        c = self.canvas
+        left, right = self.action_left, width - 14
+        spacing = min(45, (height - 12) / 3)
+        half = spacing / 2 - 3
+        for index, key in enumerate(SECTORS):
+            y = height / 2 + (index - 1) * spacing
+            top, bottom = y - half, y + half
+            self.action_boxes[key] = (left, top, right, bottom)
+            self.sectors[key] = c.create_polygon(
+                left + 7, top, right, top, right, bottom - 7, right - 7, bottom,
+                left, bottom, left, top + 7, fill=self.plate, outline=self.line, tags='field')
+            self.action_labels[key] = c.create_text(
+                left + 12, y, anchor='w', text=key.upper(), fill=self.accent,
+                font=('Noto Sans Mono', -12, 'bold'), tags='field')
+            self._action_arrow(key, right - 13, y)
+
+    def action_at(self, x, y):
+        if not self.interactive or self.geometry is None:
+            return None
+        for key, (left, top, right, bottom) in self.action_boxes.items():
+            if left <= x <= right and top <= y <= bottom:
+                return key
+        if self.labels_on:
+            dx, dy = x - self.cx, self.cy - y
+            # Extend the target inwards a little for fingers on the inner rim.
+            if .80 <= math.hypot(dx, dy) / self.radius <= 1.40:
+                angle = math.degrees(math.atan2(dy, dx)) % 360
+                for key, (start, end) in SECTORS.items():
+                    if start - 2 <= angle <= end + 2:
+                        return key
+        return None
+
+    def highlight(self, key, pressed=False):
+        if not self.interactive or not self.last_frame or (key, pressed) == (self.highlighted, self.pressed):
+            return
+        self.highlighted, self.pressed = key, pressed
+        self._paint_actions(self.last_frame[0], self.last_frame[3])
+        self._present()
+
+    def _paint_actions(self, state, active):
+        c = self.canvas
+        color = AMBER if state == 'approval' else RED if state == 'error' else self.accent
+        for key, panel in self.sectors.items():
+            hot = key == self.highlighted
+            lit = key in active
+            accent = color if lit else self.accent
+            outline = accent if hot or lit else self.blue if self.labels_on else self.line
+            fill = mix(accent, self.background, .19) if lit else self.plate
+            if hot:
+                fill = mix(accent, self.background, .78 if self.pressed else 1)
+            c.itemconfigure(panel, fill=fill, outline=outline, width=2 if hot else 1)
+            ink = self.background if hot else accent
+            c.itemconfigure(self.action_labels[key], fill=ink)
+            if key in self.action_marks:
+                c.itemconfigure(self.action_marks[key], fill=accent if self.labels_on else ink)
+                if self.labels_on:
+                    c.itemconfigure(self.names[key], fill=accent if hot or lit else MUTED)
 
     def update_telemetry(self, memory_percent):
         self.memory_percent = memory_percent
@@ -320,9 +425,7 @@ class HudCore:
         c.itemconfigure(self.orbit,start=phase*57.3,outline=color)
 
         if self.last_frame is None or (state, active) != (self.last_frame[0], self.last_frame[3]):
-            for key, item in self.sectors.items():
-                c.itemconfigure(item, fill=mix(color, self.background, .19) if key in active else self.plate,
-                                outline=color if key in active else self.blue)
+            self._paint_actions(state, active)
         pulse = 1 + .5 * sin(phase * 2) if animated else 1
         for index, (key, _) in enumerate(MODULES):
             lit = key in active
@@ -332,8 +435,8 @@ class HudCore:
             self._module_style[index] = style
             c.itemconfigure(self.arcs[index], outline=color if lit else self.line, width=3 * style[2] if lit else 2)
             c.itemconfigure(self.nodes[index], fill=color if lit else self.line)
-            if self.labels_on:
-                c.itemconfigure(self.names[index], fill=color if lit else MUTED)
+            if self.labels_on and key not in self.action_marks:
+                c.itemconfigure(self.names[key], fill=color if lit else MUTED)
 
         sweep = animated and state in {'working', 'provider', 'executing'}
         if sweep:
@@ -342,7 +445,7 @@ class HudCore:
         elif self._sweep_shown:
             c.itemconfigure(self.sweep, state='hidden')
         self._sweep_shown = sweep
-        c.itemconfigure(self.status, text=STATES[state], fill=color)
+        c.itemconfigure(self.status, text=STATES[state] if self.captions else '', fill=color)
         self.last_frame = frame
         self._present()
 

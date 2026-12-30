@@ -4,9 +4,10 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from jarvis_hud import OrbitalCore
+from ambient_ui import VoiceCore, cairo
 from floating_ui import FloatingUIMixin
-from voice_commands import VoiceDialogue
-from app_config import data_dir
+from voice_commands import VoiceDialogue, speech_language
+from app_config import data_dir, WINDOWS
 
 
 class VoiceUIMixin(FloatingUIMixin):
@@ -16,14 +17,14 @@ class VoiceUIMixin(FloatingUIMixin):
         self._voice_force_enroll = False
         self._voice_enrollment_verified = None
         self._voice_generation = 0
-        self._voice_dialogue = VoiceDialogue()
+        self._voice_dialogue = VoiceDialogue(self.jarvis._cfg.get('extra_wake_word', ''))
         self._init_floating_ui()
         self.voice_bar = ttk.Frame(self.chat_frame)
         controls = ttk.Frame(self.voice_bar)
         controls.pack(anchor='center', pady=8)
         self.voice_stop_button = ttk.Button(controls, text='Zittisci', command=self._interrupt_speech)
         self.voice_stop_button.pack(side='left', padx=5)
-        self._voice_standby_label = tk.StringVar(value='Dormi')
+        self._voice_standby_label = self.tr.var('Dormi')
         ttk.Button(controls, textvariable=self._voice_standby_label,
                    command=self._toggle_voice_standby).pack(side='left', padx=5)
         ttk.Button(controls, text='Torna alla scrittura', command=self._leave_voice,
@@ -34,9 +35,10 @@ class VoiceUIMixin(FloatingUIMixin):
             self.status.set('Attendi prima di riprovare la password.')
             return None
         prompt = 'Password amministratore per questa operazione:' if admin else 'Password della tua sessione:'
+        prompt = self.tr(prompt)
         if context:
             prompt = context[:700] + '\n\n' + prompt
-        password = simpledialog.askstring('Autorizzazione', prompt, show='●', parent=self.root)
+        password = simpledialog.askstring(self.tr('Autorizzazione'), prompt, show='●', parent=self.root)
         if password is None:
             return None
         key = self.jarvis.session_user
@@ -67,16 +69,17 @@ class VoiceUIMixin(FloatingUIMixin):
             return
         self._voice_enrollment_verified = None
         directory = data_dir() / 'voice_profiles'
-        prefix = f'{self.jarvis.session_user.lower()}_{self.jarvis._cfg["lang"].lower()}'
+        prefix = f'{self.jarvis.session_user.lower()}_{speech_language(self.jarvis._cfg).lower()}'
         legacy = Path.home() / 'jarvis_memory' / 'voice_profiles'
-        files = [p for root in (directory, legacy) for p in root.glob('*.np*')
+        roots = (directory,) if WINDOWS else (directory, legacy)
+        files = [p for root in roots for p in root.glob('*.np*')
                  if p.stem in {prefix, prefix + '_ecapa'}]
         if not files or force_enroll:
-            if not messagebox.askyesno('Profilo vocale', 'Registrare il profilo vocale per il tuo account e questa lingua?', parent=self.root):
+            if not messagebox.askyesno(self.tr('Profilo vocale'), self.tr('Registrare il profilo vocale per il tuo account e questa lingua?'), parent=self.root):
                 return
             if self._ask_credential() is None:
                 return
-            self._voice_enrollment_verified = (self.jarvis.session_user, self.jarvis._cfg['lang'])
+            self._voice_enrollment_verified = (self.jarvis.session_user, speech_language(self.jarvis._cfg))
         self._microphones(on_chosen=self._prepare_voice_session)
 
     def _prepare_voice_session(self):
@@ -89,7 +92,7 @@ class VoiceUIMixin(FloatingUIMixin):
             self._enter_voice()
             return
         if self._voice_enrollment_verified != (session.user, session.lang):
-            if not messagebox.askyesno('Profilo vocale', 'Il profilo deve essere registrato con il controllo di qualità aggiornato, per questa lingua. Procedere?', parent=self.root):
+            if not messagebox.askyesno(self.tr('Profilo vocale'), self.tr('Il profilo deve essere registrato con il controllo di qualità aggiornato, per questa lingua. Procedere?'), parent=self.root):
                 session.stop()
                 return
             password = self._ask_credential()
@@ -104,19 +107,19 @@ class VoiceUIMixin(FloatingUIMixin):
         from voice_session import READING_TRANSLATIONS, FREE_SPEECH
         reading = READING_TRANSLATIONS.get(session.lang, READING_TRANSLATIONS['en'])
         window = self._voice_enrollment_window = tk.Toplevel(self.root)
-        window.title('Crea il tuo profilo vocale')
+        window.title(self.tr('Crea il tuo profilo vocale'))
         window.geometry('640x470')
         window.configure(bg=self.bg)
         frame = ttk.Frame(window, padding=22)
         frame.pack(fill='both', expand=True)
-        title = tk.StringVar(value='1 di 2 · Lettura · 12 secondi')
+        title = self.tr.var('1 di 2 · Lettura · 12 secondi')
         ttk.Label(frame, textvariable=title, font=('Noto Sans', 15, 'bold')).pack(anchor='w')
         text = tk.Text(frame, wrap='word', height=7, bg=self.surface, fg='#ECF1F7',
                        font=('Noto Sans', 12), padx=12, pady=12)
         text.pack(fill='both', expand=True, pady=14)
         text.insert('1.0', reading)
         text.configure(state='disabled')
-        status = tk.StringVar(value='Leggi con voce naturale. Poi registreremo un campione spontaneo.')
+        status = self.tr.var('Leggi con voce naturale. Poi registreremo un campione spontaneo.')
         ttk.Label(frame, textvariable=status, wraplength=580).pack(fill='x', pady=6)
         samples, deadline = [], [0]
         closed = [False]
@@ -129,7 +132,7 @@ class VoiceUIMixin(FloatingUIMixin):
             if closed[0] or not window.winfo_exists() or deadline[0] <= 0:
                 return
             seconds = max(0, int(deadline[0] - time.monotonic()) + 1)
-            status.set(f'Registrazione · {seconds} s' if seconds else 'Elaborazione del campione…')
+            status.set(self.tr('Registrazione · ') + f'{seconds} s' if seconds else 'Elaborazione del campione…')
             if seconds:
                 self.root.after(200, countdown)
         def record():
@@ -157,10 +160,10 @@ class VoiceUIMixin(FloatingUIMixin):
                 title.set('2 di 2 · Conversazione spontanea · 12 secondi')
                 text.configure(state='normal')
                 text.delete('1.0', 'end')
-                text.insert('1.0', FREE_SPEECH)
+                text.insert('1.0', self.tr(FREE_SPEECH))
                 text.configure(state='disabled')
                 recognized = quality.get('transcript', '')
-                status.set(quality['message'] + (f'\nHai detto: {recognized[:100]}' if recognized else '') + '\nOra premi Registra e parla liberamente.')
+                status.set(self.tr(quality['message']) + (self.tr('\nHai detto: ') + recognized[:100] if recognized else '') + self.tr('\nOra premi Registra e parla liberamente.'))
                 button.state(['!disabled'])
             else:
                 def publish():
@@ -186,9 +189,9 @@ class VoiceUIMixin(FloatingUIMixin):
             samples.clear()
             closed[0] = True
             window.destroy()
-            messagebox.showinfo('Profilo vocale verificato', 'Lettura e parlato spontaneo contengono voce riconoscibile. Il profilo è stato salvato e verificato. Ora puoi parlare con JARVIS.', parent=self.root)
+            messagebox.showinfo(self.tr('Profilo vocale verificato'), self.tr('Lettura e parlato spontaneo contengono voce riconoscibile. Il profilo è stato salvato e verificato. Ora puoi parlare con Quadria.'), parent=self.root)
             self._enter_voice()
-        button = ttk.Button(frame, text='Registra', style='Primary.TButton', command=record)
+        button = ttk.Button(frame, text=self.tr('Registra'), style='Primary.TButton', command=record)
         button.pack(anchor='e', pady=8)
 
     def _enter_voice(self):
@@ -197,17 +200,17 @@ class VoiceUIMixin(FloatingUIMixin):
         self.jarvis.voice_mode = True
         self._user_activity()
         self.jarvis.voice_sleeping = False
-        self._voice_dialogue = VoiceDialogue()
+        self._voice_dialogue = VoiceDialogue(self.jarvis._cfg.get('extra_wake_word', ''))
         self._voice_standby_label.set('Dormi')
         self._voice_generation += 1
         self.show('Conversazione')
         self.composer.pack_forget()
         self.workspace.pack_forget()
         self.voice_bar.pack(side='bottom', fill='x')
-        self.voice_instruments.pack_forget()
-        self.instrument_stage.pack_configure(fill='both', expand=True)
+        self.hud.hide()
+        self._fit_instruments()
         self._text_hud = self.hud
-        self.hud = OrbitalCore(self.core_canvas)
+        self.hud = (VoiceCore if cairo is not None else OrbitalCore)(self.core_canvas)
         self._apply_hud_theme()
         self.hud.resize(self.core_canvas.winfo_width(), self.core_canvas.winfo_height())
         self.session_text.set('Modalità vocale · permessi ridotti')
@@ -230,12 +233,15 @@ class VoiceUIMixin(FloatingUIMixin):
         self._hide_floating_core()
         self.approval_frame.pack_forget()
         self.voice_bar.pack_forget()
+        if isinstance(self.hud, VoiceCore):
+            self.hud.hide()
+        else:
+            self.hud.canvas.delete('field')
         self.hud = self._text_hud
         self._apply_hud_theme()
-        self.voice_instruments.pack(side='right', fill='y', padx=(6, 0))
-        self.instrument_stage.pack_configure(fill='x', expand=False)
         self.workspace.pack(fill='both', expand=True)
         self.composer.pack(side='bottom', fill='x', pady=(16, 0), before=self.workspace)
+        self._fit_instruments()
         self.session_text.set('Sessione locale')
         self._listening = False
         self.root.after_idle(self.entry.focus_set)
@@ -279,8 +285,8 @@ class VoiceUIMixin(FloatingUIMixin):
                 self.jarvis.cancel_current()
             self._interrupt_speech()
             self.append('Tu', text)
-            self.append('JARVIS', 'Standby. Di’ «hey JARVIS» per risvegliarmi.')
-            self.session_text.set('Standby · in attesa di «hey JARVIS»')
+            self.append('Quadria', self.tr('Standby. Di’ «Ehi Quadria» per risvegliarmi.'))
+            self.session_text.set('Standby · in attesa di «Ehi Quadria»')
             self.status.set('Standby · ascolto soltanto il richiamo')
         elif result['action'] == 'wake':
             self.session_text.set('Modalità vocale · permessi ridotti')
@@ -288,14 +294,17 @@ class VoiceUIMixin(FloatingUIMixin):
                 self.send(result['text'])
             else:
                 self.status.set('Sono qui · puoi parlare')
-                self.append('JARVIS', 'Sono qui.')
+                reply = {'it':'Sono qui.', 'pt':'Estou aqui.', 'en':"I’m here.", 'es':'Aquí estoy.',
+                         'fr':'Je suis là.', 'de':'Ich bin da.', 'nl':'Ik ben er.', 'ru':'Я здесь.',
+                         'bg':'Тук съм.', 'lb':'Ech sinn hei.'}.get(self.jarvis._cfg['lang'], "I’m here.")
+                self.append('Quadria', reply)
                 if not self.busy:
-                    self.submit(lambda: self.jarvis._tts_say('Sono qui.'))
+                    self.submit(lambda: self.jarvis._tts_say(reply))
         elif result['action'] == 'command' and result['text']:
             self.send(result['text'])
 
     def _toggle_voice_standby(self):
         if not self.jarvis.voice_mode or self.jarvis.tool_approval_pending or (self.busy and not self._listening and not self.jarvis.voice_sleeping):
             return
-        self._handle_voice_text('hey JARVIS' if self.jarvis.voice_sleeping else 'dormi')
+        self._handle_voice_text('Ehi Quadria' if self.jarvis.voice_sleeping else 'dormi')
 

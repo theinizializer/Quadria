@@ -10,7 +10,7 @@ from unittest.mock import patch,Mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from chat_store import ChatStore
 from app_config import Settings
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 
 
 class ChatActionTests(unittest.TestCase):
@@ -61,7 +61,7 @@ class ChatActionTests(unittest.TestCase):
 
     def test_active_chat_deletion_is_blocked_and_deleted_chat_is_not_resurrected(self):
         with patch.dict(os.environ,{'XDG_DATA_HOME':str(self.root/'data')}):
-            host=Jarvis(settings=Settings(self.root/'cfg'));host.role='admin'
+            host=desktop(settings=Settings(self.root/'cfg'))
             host.record_chat_message('Tu','Da eliminare');chat_id=host._chat_id
             host._agent=Mock(state={'task_id':'active'})
             with self.assertRaises(RuntimeError):host.delete_conversation(chat_id)

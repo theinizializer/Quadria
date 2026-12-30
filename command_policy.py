@@ -209,37 +209,65 @@ def classify_file_mutation(path: Path, *, directory: bool, role: str) -> str:
     return "confirm" if expected_type(mode) else "deny"
 
 
+# Only complete invocations belong here. The executor uses these exact argv
+# with shell=False, including when a request comes from voice or the agent.
+_DIAGNOSTICS = {
+    'pwd': {''}, 'whoami': {''}, 'id': {''}, 'date': {'', '+%H:%M', '+%H:%M:%S'},
+    'uname': {'', '-a', '-r', '-s', '-m'}, 'lscpu': {''}, 'uptime': {'', '-p'},
+    'free': {'', '-h', '-m', '-g'}, 'df': {'', '-h', '-Th'},
+    'lsblk': {'', '-f'}, 'lspci': {''}, 'lsusb': {''},
+    'ls': {'', '-l', '-a', '-la', '-al', '-lh', '-lah', '-alh'},
+}
+
+
+def diagnostic_argv(command: str) -> list[str] | None:
+    if os.name == 'nt':
+        from windows_support import diagnostic_argv as windows_diagnostic
+        return windows_diagnostic(command)
+    if '\n' in command or '\r' in command:
+        return None
+    parts = command.strip().split()
+    if not 1 <= len(parts) <= 2:
+        return None
+    name = os.path.basename(parts[0])
+    if parts[0] not in {name, '/bin/' + name, '/usr/bin/' + name}:
+        return None
+    if (parts[1] if len(parts) == 2 else '') not in _DIAGNOSTICS.get(name, ()):
+        return None
+    return ['/usr/bin/' + name, *parts[1:]]
+
+
 def classify(cmd: str, role: str = "admin") -> str:
     """role: 'admin' | 'secondary'. Ritorna 'deny' | 'confirm' | 'auto'."""
     c = cmd.strip()
-    if not c:
+    if not c or role not in ('admin', 'secondary'):
         return "deny"
 
     for r in _TRIPWIRE:                           # 1) catastrofici, sempre
         if r.search(c):
             return "deny"
 
+    if os.name == 'nt':
+        if any(ch in cmd for ch in '\r\n\0'):
+            return 'deny'
+        if diagnostic_argv(cmd):
+            return 'auto'
+        # Never apply the Bash parser or Linux read-only rules to cmd.exe.
+        if role != 'admin' or re.search(r'(?i)\b(?:diskpart|format|bcdedit|shutdown|clear-disk|format-volume)\b', c):
+            return 'deny'
+        return 'confirm'
+
+    if role == "secondary":
+        return "auto" if diagnostic_argv(c) else "deny"
+
     facts = _analyze(c)
     if facts is None:                             # 2) parse fallito
-        return "deny" if role == "secondary" else "confirm"
+        return "confirm"
 
     progs      = facts["programs"]
     subst      = facts["subst"]
     write      = facts["write"]
     unresolved = facts["unresolved"]
-    priv       = facts.get("priv", False)
-
-    # ── UTENTE SECONDARIO: default-deny totale ────────────────────────────────
-    if role == "secondary":
-        if subst or unresolved or write:
-            return "deny"
-        if priv or _hits(progs, INTERPRET):
-            return "deny"
-        if _hits(progs, REMOVE, WRITE, MOVECOPY, FSMETA, SYSMOD):
-            return "deny"
-        if progs and all(p in READONLY for p in progs):
-            return "auto"
-        return "deny"
 
     # ── ADMIN ─────────────────────────────────────────────────────────────────
     if _hits(progs, INTERPRET):
@@ -286,8 +314,8 @@ if __name__ == "__main__":
         ("mv a b",                              "secondary", "deny"),
         ("systemctl restart ollama",            "secondary", "deny"),
         ("ls -la",                              "secondary", "auto"),
-        ("/usr/bin/cat file",                   "secondary", "auto"),
-        ("find / -name x",                      "secondary", "auto"),
+        ("/usr/bin/cat file",                   "secondary", "deny"),
+        ("find / -name x",                      "secondary", "deny"),
     ]
     ok = 0
     for cmd, role, atteso in casi:

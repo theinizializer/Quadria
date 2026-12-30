@@ -11,17 +11,14 @@ class LinuxSkill(JarvisSkill):
     name        = "Linux Sysadmin"
     description = "Comandi, troubleshooting e ottimizzazione per Arch Linux / CachyOS con KDE Plasma"
     version     = "1.0"
-    author      = "Radostin"
     icon        = "🐧"
 
     system_prompt_addon = """
-Il sistema operativo di Radostin è Arch Linux (CachyOS) con KDE Plasma.
+Questa skill è dedicata ad Arch Linux e CachyOS con KDE Plasma.
 Quando chiede aiuto su Linux:
 - Usa pacman/yay per la gestione pacchetti (NON apt o dnf)
 - Per AUR usa yay o paru
 - I comandi systemd sono la norma (systemctl, journalctl)
-- Jellyfin è installato come media server locale
-- Preferisce soluzioni da terminale, è esperto
 - Se proponi un comando pericoloso (rm -rf, format, ecc), avvisa esplicitamente
 """
 

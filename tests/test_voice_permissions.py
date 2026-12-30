@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from app_config import Settings
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 from vision_runtime import coordinates
 
 
@@ -18,9 +18,7 @@ class VoicePermissionsTests(unittest.TestCase):
         self.env.start()
         self.home_patch = patch('pathlib.Path.home', return_value=self.home)
         self.home_patch.start()
-        self.host = Jarvis(settings=Settings(self.home/'config'))
-        self.host.registry.init_admin('Admin', 'ADMIN77')
-        self.host.authenticate('ADMIN77')
+        self.host = desktop(settings=Settings(self.home/'config'), password='ADMIN77')
         self.host.voice_mode = True
 
     def tearDown(self):

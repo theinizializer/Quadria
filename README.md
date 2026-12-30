@@ -1,71 +1,76 @@
-# JARVIS Desktop
+# Quadria Desktop
 
-A Linux AI assistant with a desktop chat, optional voice control, and tools for working with files, the web, and configured services. Use Ollama locally or connect an online AI provider.
+**Chat, voice and desktop tools for Linux and Windows x64.** Quadria 10.10 can run a conversation through a local Ollama model or a provider you choose. Ask it to find a file, explain a project or prepare a change, then review the proposed action in the Guardian.
 
-> **Privacy:** With Ollama, requests can stay on your computer. When you choose an online provider, conversation text and the results of tools used for a task are sent to that provider. Web browsing requires an internet connection.
+[Watch the 21-second demo](https://github.com/theinizializer/Jarvis/raw/refs/heads/main/docs/media/quadria.mp4) · [Installation](INSTALLATION.md) · [Voice and privacy](INSTALLATION.md#voice-and-privacy) · [Previous Jarvis desktop](https://github.com/theinizializer/Jarvis/tree/jarvis-v10)
 
-## Features
+[![Quadria home screen with the conversation archive, message field and shortcuts to Model, Tools and Guardian](docs/media/home.png)](docs/media/quadria.mp4)
 
-- **Desktop chat** with conversations saved locally and settings organized by category.
-- **Local and online models:** Ollama, Groq, Cerebras, NVIDIA, and OpenAI, with configurable fallback.
-- **Task tools:** search and read files in your home directory, view system information, run local commands with safeguards and confirmations, search the web, and use memory.
-- **Optional integrations:** voice, Gmail, Discord, and local MCP servers.
-- **Action safeguards:** sensitive operations require confirmation; existing files are not overwritten without authorization.
-
-Optional integrations may require additional dependencies, credentials, or configuration. See the [installation guide](INSTALLATION.md) and [changelog](CHANGELOG.md) for details.
+The [demo recording](docs/media/quadria.mp4) shows a sample conversation, the transition from listening to standby and back, and a theme change. It uses a temporary account, scripted messages and a simulated microphone level. The video has no audio.
 
 ## Quick start
 
-Requirements: Linux, Git, Python 3 with `venv` and Tk; a graphical desktop environment is needed for the desktop app. On Arch Linux, install at least `git`, `python`, and `tk`.
+### Linux
+
+Start with Git, Python 3.11 or later with Tk, SQLite and `venv`, and a graphical session. For the animated interface, see the [desktop dependencies](INSTALLATION.md#linux-desktop).
 
 ```sh
-git clone https://github.com/theinizializer/Jarvis.git
-cd Jarvis
+git clone https://github.com/theinizializer/Jarvis.git Quadria
+cd Quadria
 ./install.sh --dry-run
 ./install.sh
-jarvis
-```
-
-To launch without installing the application-menu command:
-
-```sh
 ./avvia_jarvis.sh
 ```
 
-To use text mode:
+Create your administrator account in the installer, then sign in. You can also launch **Quadria** from the application menu or run `quadria` if `~/.local/bin` is on your path. For the interface shown above, use `./install.sh --desktop-effects` at the installation step.
 
-```sh
-./avvia_jarvis.sh --text
-```
+### Windows x64
 
-For detailed requirements and recovery options, see [INSTALLATION.md](INSTALLATION.md).
+Use [the Windows source instructions](INSTALLATION.md#windows-x64) with Python 3.12 and Tk. If you already have a complete portable build, extract it, run **Installa.cmd** once and open **Quadria.exe**. GitHub’s source ZIP contains the project files. The portable build also includes the runtime and launcher.
 
-## Configuration
+### Your first conversation
 
-Open **Settings** in the app to configure AI providers, language, profiles, and integrations. To use an online model, enter an API key for the provider. To use Ollama, install it and make a compatible model available locally.
+1. Type `tools` to see available tools or `info pc` to inspect this computer. Both work before you connect a language model.
+2. Open **Settings → Models and services**. With Ollama running, choose **Load models** and select a model that supports tools. For Groq, Cerebras, NVIDIA or OpenAI, enter a key for your chosen provider.
+3. Choose **Response language**, run **Test chat** and click **Save changes**. The interface starts in English and the initial response language is Italian. You can change them independently.
+4. Try *“Find README files in my Documents folder and summarize the most recent one.”* Check the file path and the provider before sharing file contents. When the Guardian requests approval, inspect the action before allowing it.
 
-JARVIS stores configuration and data in your user directories:
+![A sample project conversation with a searchable archive and the compact activity indicator](docs/media/chat.png)
 
-- Configuration: `~/.config/jarvis` (or `$XDG_CONFIG_HOME/jarvis`)
-- Credentials and data: `~/.local/share/jarvis-data` (or `$XDG_DATA_HOME/jarvis-data`)
+## Voice and appearance
 
-Credentials are stored in a `.env` file with restricted permissions, but **are not encrypted**. Protect access to your Linux account and do not share this file.
+| Listening | Standby |
+| --- | --- |
+| ![The clover surrounded by the microphone level indicator](docs/media/listening.png) | ![The leaves separate around a moon while Quadria waits for the wake phrase](docs/media/standby.png) |
 
-## Tests
+**Voice mode** uses a speaker profile and reduced permissions. Say **“Hey Quadria”** to wake the assistant. The microphone stays active in standby. Leave voice mode to stop listening. See [voice setup](INSTALLATION.md#voice-and-privacy) for Whisper, Kokoro and online speech options.
 
-Run the test suite with:
+**Settings → Appearance** offers six themes, eight color controls and independent designs for chat and voice. Preview listening and standby without enabling a microphone. Motion can be reduced or turned off.
 
-```sh
-python3 -m unittest discover -s tests -v
-```
+![Appearance settings showing the Cyberpunk theme and live voice preview](docs/media/appearance.png)
 
-Additional checks, including tests that require a graphical environment, are documented alongside the project tests.
+## Everyday controls
 
-## Documentation and versions
+| Action | Shortcut |
+| --- | --- |
+| Start a conversation | `Ctrl+N` |
+| Search conversations | `Ctrl+F` |
+| Send a message | `Enter` |
+| Insert a line break | `Shift+Enter` |
+| Lock the session | `Ctrl+Shift+L` |
 
-- [Installation guide](INSTALLATION.md)
-- [Changelog](CHANGELOG.md)
-- [Previous version (v9)](https://github.com/theinizializer/Jarvis/tree/old-v9)
-- [KyGlove firmware](https://github.com/theinizializer/KyGlove)
+## What leaves your computer
 
-JARVIS is distributed under the [MIT License](LICENSE).
+Conversation history is stored locally. A remote model receives the conversation context and tool results used for the request. When enabled, automatic fallback can retry an online request with another configured provider. For local chat, select an Ollama server on your own machine. Web tools, remote MCP services, online speech, mail, Discord and vision providers have their own network access.
+
+## Coming from Jarvis
+
+Quadria is the current application on `main`. The repository URL, the `jarvis` launcher alias and the existing profile directories are retained for upgrades. Run the new installer once to validate an existing administrator. Keep a private backup of your configuration and data before upgrading.
+
+- [Jarvis desktop before Quadria](https://github.com/theinizializer/Jarvis/tree/jarvis-v10)
+- [Jarvis v9](https://github.com/theinizializer/Jarvis/tree/old-v9)
+- [Change history](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md)
+
+## License
+
+Quadria is distributed under the [MIT License](LICENSE). External models, services and third-party packages retain their own terms.

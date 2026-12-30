@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from app_config import Settings,inactivity_timeout,validate_idle_minutes
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 from session_idle import SessionIdleMixin
 
 
@@ -54,7 +54,7 @@ class SessionIdleTests(unittest.TestCase):
 
     def test_security_preferences_persist_and_only_admin_can_change_them(self):
         with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,{'XDG_DATA_HOME':directory}):
-            host=Jarvis(settings=Settings(Path(directory)/'cfg'))
+            host=desktop(settings=Settings(Path(directory)/'cfg'))
             try:
                 host.set_session_security(lock_enabled=False,lock_minutes=15,voice_enabled=True,voice_minutes=5)
                 saved=Settings(host.settings.directory)
@@ -153,8 +153,7 @@ class SessionIdleTests(unittest.TestCase):
 
     def test_suspended_account_requires_its_password_and_keeps_its_conversation(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ,{'XDG_DATA_HOME':directory}):
-            host=Jarvis(settings=Settings(Path(directory)/'cfg'))
-            host.registry.init_admin('Owner','OWNER77')
+            host=desktop(settings=Settings(Path(directory)/'cfg'), password='OWNER77', login=False)
             host.registry.create_secondary('Guest','GUEST77')
             host.authenticate('OWNER77')
             owner=host.session_user

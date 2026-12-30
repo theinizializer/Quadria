@@ -41,7 +41,11 @@ def _fetch_response(url: str, *, headers: dict | None = None, timeout: int = _CU
     parsed=urlparse(url)
     if parsed.scheme not in {'http','https'} or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError('Sono ammessi soltanto URL HTTP/HTTPS senza credenziali.')
-    cmd = ["curl", "-sSL", "--max-time", str(timeout), "--compressed",
+    from app_config import curl_executable
+    binary = curl_executable()
+    if not binary:
+        raise RuntimeError('curl non disponibile. Controlla la cartella del programma.')
+    cmd = [binary, "-q", "-sSL", "--max-time", str(timeout), "--compressed",
            '--proto','=http,https','--proto-redir','=http,https','--max-redirs','4',
            '--max-filesize',str(_MAX_DOWNLOAD),'-A','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36']
     for k, v in {'Accept':'text/html,application/json,text/plain,*/*;q=0.8',**(headers or {})}.items():
@@ -52,10 +56,11 @@ def _fetch_response(url: str, *, headers: dict | None = None, timeout: int = _CU
     for attempt in range(_MAX_RETRIES + 1):
         try:
             cancel=_CANCEL_EVENT.get()
-            if cancel is None:r = subprocess.run(cmd, capture_output=True, text=True,errors='replace', timeout=timeout + 5)
+            if cancel is None:r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8',errors='replace',
+                                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=timeout + 5)
             else:
                 from task_io import run_command
-                r=run_command(cmd,cancel_event=cancel,text=True,errors='replace',timeout=timeout+5)
+                r=run_command(cmd,cancel_event=cancel,text=True,encoding='utf-8',errors='replace',timeout=timeout+5)
             body,separator,raw_meta=r.stdout.rpartition(marker)
             try:meta=json.loads(raw_meta) if separator else {}
             except ValueError:meta={}

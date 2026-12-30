@@ -29,7 +29,8 @@ function anchor(w) {
 }
 function candidate(w) {
     callDBus(SERVICE,"/Visibility","org.jarvis.Visibility","SatellitePid",function(pid) {
-        const chat=w.pid===PARENT_PID && w.caption==="JARVIS · chat rapida";
+        const chat=w.pid===PARENT_PID && ["Quadria · chat rapida", "Quadria · quick chat",
+            "Quadria · conversa rápida"].includes(w.caption);
         if ((pid>0 && w.pid===pid) || chat) {
             w.keepAbove=true;w.skipTaskbar=true;w.skipPager=true;w.noBorder=true;
             if(!chat)w.onAllDesktops=true;
@@ -82,7 +83,14 @@ class DesktopVisibility:
 
     def _worker(self):
         try:
-            if 'KDE' in os.environ.get('XDG_CURRENT_DESKTOP', '').upper() and shutil.which('qdbus6'):
+            if os.name == 'nt':
+                from windows_support import foreground_info
+                self.backend = 'Win32'
+                while not self._stop.is_set():
+                    self._fullscreen, self.active_pid = foreground_info()
+                    self._healthy_at = time.monotonic()
+                    self._stop.wait(.25)
+            elif 'KDE' in os.environ.get('XDG_CURRENT_DESKTOP', '').upper() and shutil.which('qdbus6'):
                 asyncio.run(self._kwin())
             elif os.environ.get('XDG_SESSION_TYPE') != 'wayland' and shutil.which('xprop'):
                 self._x11()

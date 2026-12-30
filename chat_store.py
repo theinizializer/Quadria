@@ -13,7 +13,8 @@ class ChatStore:
         self.path=Path(path)
         self.path.parent.mkdir(parents=True,exist_ok=True)
         fd=os.open(self.path,os.O_CREAT|os.O_WRONLY,0o600);os.close(fd)
-        os.chmod(self.path,0o600)
+        if os.name != 'nt':
+            os.chmod(self.path,0o600)
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             db.execute('CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, owner TEXT NOT NULL, profile TEXT NOT NULL, title TEXT NOT NULL, updated REAL NOT NULL, payload TEXT NOT NULL)')

@@ -15,7 +15,6 @@ Esempio minimale:
         name        = "Meteo"
         description = "Fornisce previsioni meteo in tempo reale"
         version     = "1.0"
-        author      = "Radostin"
         icon        = "🌤"
 
         system_prompt_addon = (
@@ -194,7 +193,7 @@ class SkillLoader:
         instance = self._instantiate(self._registry[name], config)
         for dep in instance.dependencies:
             if importlib.util.find_spec(dep) is None:
-                raise RuntimeError('Dipendenza skill mancante: ' + dep + '. Installala nell’ambiente JARVIS.')
+                raise RuntimeError('Dipendenza skill mancante: ' + dep + '. Installala nell’ambiente Quadria.')
         instance.on_load()
         if name in self._instances:
             self._instances[name].on_unload()

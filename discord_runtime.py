@@ -134,14 +134,17 @@ class DiscordRuntime:
         if channel and getattr(message,'guild',None) and str(message.channel.id)!=channel:return False
         return (getattr(message,'guild',None) is None or self.client.user.mentioned_in(message)
                 or (bool(channel) and self.host._cfg.get('discord_all_channel_messages',False))
-                or str(message.content).lower().startswith('!jarvis'))
+                or str(message.content).lower().startswith(('!quadria','!jarvis')))
 
     async def on_message(self,message):
         if self._closing or not self.accepts(message):return
         text=str(message.content or '').strip()
         for tag in (f'<@{self.client.user.id}>',f'<@!{self.client.user.id}>'):
             text=text.replace(tag,'').strip()
-        if text.lower().startswith('!jarvis'):text=text[7:].strip()
+        for prefix in ('!quadria', '!jarvis'):
+            if text.lower().startswith(prefix):
+                text = text[len(prefix):].strip()
+                break
         if not text:
             await self._send(message,'Scrivimi una richiesta dopo la menzione. Se il testo non arriva, controlla Message Content Intent.')
             return
@@ -169,7 +172,7 @@ class DiscordRuntime:
             await self._send(message,'Il modello non ha risposto in tempo. Controlla Modelli e servizi nell’app.')
         except Exception as exc:
             self._state('error',f'Discord: richiesta non completata ({type(exc).__name__}).')
-            await self._send(message,'Richiesta non completata. Controlla lo stato Discord nell’app JARVIS.')
+            await self._send(message,'Richiesta non completata. Controlla lo stato Discord nell’app Quadria.')
         finally:
             self.last_work_at=time.monotonic()
             self._pending_users.discard(message.author.id)

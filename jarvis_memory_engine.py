@@ -34,8 +34,8 @@ class MemoryEngine:
 
     Uso:
         mem = MemoryEngine(Path.home() / "jarvis_memory")
-        mem.add("Radostin lavora su JARVIS")
-        relevant = mem.search("cosa sta facendo Radostin?", n=5)
+        mem.add("Il team lavora su Quadria")
+        relevant = mem.search("a cosa lavora il team?", n=5)
         all_facts = mem.all()
     """
 
@@ -77,6 +77,13 @@ class MemoryEngine:
     # ── SQLite ────────────────────────────────────────────────────────────────
 
     def _init_sqlite(self) -> sqlite3.Connection:
+        # Set permissions before SQLite writes anything, also for existing stores.
+        fd = os.open(self._db_path, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        try:
+            if os.name != 'nt':
+                os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
         db = sqlite3.connect(str(self._db_path), check_same_thread=False)
         db.execute("""
             CREATE TABLE IF NOT EXISTS memories (

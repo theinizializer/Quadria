@@ -89,9 +89,21 @@ def cancellable_json(request,timeout,event):
 
 def run_command(command,*,cancel_event,timeout=30,**kwargs):
     check_cancelled(cancel_event)
-    process=subprocess.Popen(command,start_new_session=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,**kwargs)
+    if os.name == 'nt':
+        from windows_support import ProcessJob
+        kwargs.setdefault('creationflags', subprocess.CREATE_NO_WINDOW)
+    process=subprocess.Popen(command,start_new_session=os.name != 'nt',stdout=subprocess.PIPE,stderr=subprocess.PIPE,**kwargs)
+    job = ProcessJob(process) if os.name == 'nt' else None
     deadline=time.monotonic()+timeout
     def stop_tree():
+        if job is not None:
+            job.stop()
+            try:
+                process.communicate(timeout=1)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=1)
+            return
         for sig in (signal.SIGTERM,signal.SIGKILL):
             try:os.killpg(process.pid,sig)
             except ProcessLookupError:pass
@@ -113,3 +125,6 @@ def run_command(command,*,cancel_event,timeout=30,**kwargs):
             except subprocess.TimeoutExpired:continue
     except BaseException:
         stop_tree();raise
+    finally:
+        if job is not None:
+            job.close()

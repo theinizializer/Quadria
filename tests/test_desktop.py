@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from app_config import Settings
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 from installer import install_project
 
 class CoreTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class CoreTests(unittest.TestCase):
             'XDG_DATA_HOME': str(self.root / 'data')})
         self.environment.start()
         self.settings = Settings(self.root / 'config/jarvis')
-        self.jarvis = Jarvis(settings=self.settings)
+        self.jarvis = desktop(settings=self.settings)
 
     def tearDown(self):
         self.jarvis._shutdown()
@@ -33,7 +33,7 @@ class CoreTests(unittest.TestCase):
 
     def test_startup_is_lazy(self):
         code = 'import sys; from jarvis_v10 import Jarvis; from app_config import Settings; j=Jarvis(settings=Settings(sys.argv[1])); assert not set(["torch","chromadb","voice_module","jarvis_app","requests","skills.linux_skill"]) & sys.modules.keys(); j._shutdown()'
-        subprocess.run([sys.executable, '-c', code, str(self.root / 'isolated')], cwd=ROOT, check=True)
+        subprocess.run([sys.executable, '-c', code, str(self.settings.directory)], cwd=ROOT, check=True)
         self.assertIsNone(self.jarvis._memory)
         self.assertIsNone(self.jarvis._skills)
 
@@ -81,7 +81,8 @@ class CoreTests(unittest.TestCase):
         ssh.connect.assert_called_once_with('laboratorio')
         ssh.run_remote.assert_called_once_with(request['command'])
         self.jarvis.role = 'secondary'
-        self.assertIn('bloccato', self.jarvis._execute_remote(**request, confirmed=True))
+        self.assertIn('riservato', self.jarvis._execute_remote(**request, confirmed=True))
+        ssh.run_remote.assert_called_once_with(request['command'])
         ssh.connect.assert_called_once()
 
     def test_echo_is_literal_text(self):
@@ -97,7 +98,9 @@ class CoreTests(unittest.TestCase):
     def test_profiles_and_personality_in_prompt(self):
         self.settings.values['profiles']['default'] = {'name': 'Tester', 'personality': 'Risposte brevi'}
         prompt = self.jarvis._sys_prompt()
-        self.assertIn('Tester', prompt)
+        self.assertIn('Utente: Admin.', prompt)
+        with patch.object(self.jarvis, 'session_user', None):
+            self.assertIn('Utente: Tester.', self.jarvis._sys_prompt())
         self.assertIn('Risposte brevi', prompt)
         self.assertNotIn('Stile delle risposte:', prompt)
         self.settings.values['profiles']['default']['tone'] = 'Tecnico'
@@ -114,8 +117,8 @@ class CoreTests(unittest.TestCase):
             self.settings.save_secrets({'BAD KEY': 'value'})
 
     def test_registry_authentication(self):
-        ok, key = self.jarvis.registry.init_admin('Admin', 'ABC234')
-        self.assertTrue(ok)
+        key = self.jarvis.registry.admin_key
+        self.jarvis.logout()
         self.jarvis.registry.create_secondary('Guest', 'XYZ789')
         self.jarvis.role = 'locked'
         self.assertFalse(self.jarvis.authenticate('wrong'))
@@ -182,7 +185,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual((legacy / 'permanent.json').read_text(), original)
 
     def test_user_can_change_pin_with_current_credential(self):
-        ok, key = self.jarvis.registry.init_admin('Admin', 'ABC234')
+        key = self.jarvis.registry.admin_key
         self.assertFalse(self.jarvis.registry.change_pin(key, 'wrong', 'NEW234')[0])
         self.assertTrue(self.jarvis.registry.change_pin(key, 'ABC234', 'NEW234')[0])
         self.assertFalse(self.jarvis.registry.verify(key, 'ABC234'))
@@ -236,11 +239,23 @@ class MCPTests(unittest.TestCase):
         self.assertIsNone(client.process)
 
 class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        from installation import owner_record
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        env = patch.dict(os.environ, {'XDG_CONFIG_HOME':root.name})
+        env.start()
+        self.addCleanup(env.stop)
+        self.owner = owner_record("Admin", "ABC234", "ABC234")
+        prompt = patch("installer.prompt_owner", return_value=self.owner)
+        prompt.start()
+        self.addCleanup(prompt.stop)
+
     def test_install_reinstall_and_secret_preservation(self):
         with tempfile.TemporaryDirectory() as directory:
             dest = Path(directory) / 'app with spaces'
             dest.mkdir()
-            secrets = {'.env': b'TEST_KEY=unchanged\n', '.env.enc': b'opaque', 'users.json': b'{}'}
+            secrets = {'.env': b'TEST_KEY=unchanged\n', '.env.enc': b'opaque', 'users.json': json.dumps(self.owner).encode()}
             for name, value in secrets.items():
                 (dest / name).write_bytes(value)
             result = install_project('local', ROOT, dest, desktop=False)

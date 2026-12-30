@@ -5,7 +5,7 @@ from tkinter import ttk
 
 class DiscordUIMixin:
     def _discord_page(self):
-        self.title('Discord','Collega il bot e usa un messaggio diretto o una menzione @JARVIS.')
+        self.title('Discord','Collega il bot e usa un messaggio diretto o una menzione @Quadria.')
         settings=self.jarvis.settings
         token=self.field(self.content,'Token del bot',settings.secret('DISCORD_TOKEN'),secret=True)
         channel=self.field(self.content,'ID canale consentito · facoltativo',settings.secret('DISCORD_CHANNEL_ID'))
@@ -17,9 +17,9 @@ class DiscordUIMixin:
         ttk.Checkbutton(self.content,text='Rispondi a tutti i miei messaggi nel canale indicato · richiede Message Content Intent',
                         variable=all_messages).pack(anchor='w',pady=8)
         auto=tk.BooleanVar(value=self.jarvis._cfg.get('discord_enabled',False))
-        ttk.Checkbutton(self.content,text='Avvia il bot al mio accesso a JARVIS',variable=auto).pack(anchor='w',pady=8)
+        ttk.Checkbutton(self.content,text='Avvia il bot al mio accesso a Quadria',variable=auto).pack(anchor='w',pady=8)
         runtime=self.jarvis.discord_service()
-        if not hasattr(self,'_discord_status'):self._discord_status=tk.StringVar(value=runtime.message)
+        if not hasattr(self,'_discord_status'):self._discord_status=self.tr.var(runtime.message)
         ttk.Label(self.content,textvariable=self._discord_status,wraplength=600).pack(fill='x',pady=12)
         def save():
             self.jarvis.require_admin()

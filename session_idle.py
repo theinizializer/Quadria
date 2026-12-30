@@ -19,6 +19,9 @@ class SessionIdleMixin:
                 self._last_user_input = time.monotonic()
 
     def _dismiss_session_dialogs(self):
+        if self._satellite and hasattr(self._satellite, 'window'):
+            self._satellite.close()
+            self._satellite = None
         for child in list(self.root.winfo_children()):
             if isinstance(child,tk.Toplevel):child.destroy()
         self._voice_enrollment_window=None
@@ -77,7 +80,12 @@ class SessionIdleMixin:
         if now-self._last_user_input >= timeout:
             self._suspend_text_session()
 
-    def _suspend_text_session(self):
+    def _suspend_text_session(self, *, manual=False):
+        if self.jarvis.role == 'locked' or not self.jarvis.session_user:
+            return
+        if manual and (self.jarvis.voice_mode or self.busy):
+            self.status.set('Torna alla scrittura e interrompi il lavoro in corso prima di bloccare.')
+            return
         self.jarvis.lock_session()
         if self.jarvis._voice_input:
             self.jarvis._voice_input.stop()
@@ -85,19 +93,20 @@ class SessionIdleMixin:
         self._interrupt_speech()
         self._hide_floating_core()
         self._dismiss_session_dialogs()
-        self.approval_frame.pack_forget()
         self.show_login()
-        self.status.set('Sessione sospesa per inattività. Inserisci la password per continuare.')
+        self.status.set('Sessione bloccata.' if manual else 'Sessione sospesa per inattività.')
 
     def _security_page(self):
-        self.title('Sicurezza','Scegli quando sospendere la sessione. Il conto parte dopo la fine di tutti i lavori di JARVIS.')
+        self.title('Guardiano e sicurezza', 'Il tempo di inattività inizia quando Quadria ha terminato tutti i lavori.')
+        ttk.Button(self.content, text='Apri registro attività', command=self._show_activity).pack(
+            anchor='w', pady=(0, 18))
         cfg=self.jarvis._cfg
         controls=[]
         for prefix,title,label,description in (
             ('session_lock','Password della sessione','Blocco automatico per inattività',
-             'In modalità scrittura sospende la sessione e richiede di nuovo la password. Puoi disattivarlo per usare JARVIS come server.'),
+             'In modalità scrittura sospende la sessione e richiede di nuovo la password. Puoi disattivarlo per usare Quadria come server.'),
             ('voice_standby','Modalità vocale','Standby vocale automatico',
-             'Dopo un periodo di silenzio attende il richiamo «hey JARVIS». Puoi scegliere un tempo diverso dal blocco della scrittura.')):
+             'Dopo un periodo di silenzio attende il richiamo «Ehi Quadria». Puoi scegliere un tempo diverso dal blocco della scrittura.')):
             body=self._settings_section(title,description)
             enabled=tk.BooleanVar(value=cfg.get(prefix+'_enabled',True) is not False)
             try:initial=validate_idle_minutes(cfg.get(prefix+'_minutes',2))
@@ -113,10 +122,9 @@ class SessionIdleMixin:
                 duration.configure(state='normal' if enabled.get() else 'disabled')
             enabled.trace_add('write',state);state()
             controls.append((enabled,minutes,prefix,initial))
-        ttk.Label(self.content,text='Le modifiche sono riservate all’amministratore e valgono per tutte le sessioni di questo JARVIS.',
+        ttk.Label(self.content,text='Solo l’amministratore può cambiare queste opzioni per tutte le sessioni.',
                   style='Hint.TLabel',wraplength=620).pack(fill='x',pady=(0,12))
-        feedback=tk.StringVar()
-        ttk.Label(self.content,textvariable=feedback,wraplength=620).pack(fill='x',pady=(0,10))
+        feedback=self.tr.var()
         def save():
             values=[]
             for flag,minutes,prefix,initial in controls:
@@ -131,7 +139,10 @@ class SessionIdleMixin:
                 self._saved()
             self.submit(lambda:self.jarvis.set_session_security(lock_enabled=lock[0],lock_minutes=lock[1],
                 voice_enabled=voice[0],voice_minutes=voice[1]),saved)
-        ttk.Button(self.content,text='Salva sicurezza',style='Primary.TButton',command=save).pack(anchor='w',pady=(0,16))
+        actions = ttk.Frame(self.content)
+        actions.pack(fill='x', pady=(0, 16))
+        ttk.Button(actions, text='Salva sicurezza', style='Primary.TButton', command=save).pack(side='left')
+        ttk.Label(actions, textvariable=feedback, wraplength=340).pack(side='left', padx=12)
 
     def _logout_session(self):
         self._leave_voice()
@@ -139,6 +150,20 @@ class SessionIdleMixin:
         self.jarvis.logout()
         self._hide_floating_core()
         self._dismiss_session_dialogs()
+        # The chat widgets survive page changes. Leave no draft, search,
+        # activity or pending action for the next person at the keyboard.
+        self.entry.configure(state='normal')
+        self.entry.delete(0, 'end')
+        self.entry.edit_reset()
+        self.chat_search.set('')
+        self._chat_records = {}
+        self._refresh_chats()
+        self.undo_chat_button.pack_forget()
+        self.activity_entries.clear()
+        self.activity_text.set('Registro conversazione')
+        self._route_notice = self._last_api_marker = self._provider_wait = None
+        self._voice_session = self._voice_enrollment_verified = None
+        self._hud_error_until = 0
         self._view_chat_id = None
         self._reset_chat_view()
         self.show_login()

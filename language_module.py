@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-JARVIS — Language Module
+Quadria — Language Module
 Localizzazione completa: wake word, sleep word, comandi slash,
 messaggi di sistema, istruzioni modello — tutto nella lingua scelta.
 """
@@ -188,7 +188,7 @@ COMMON_MESSAGES = {
     "d_token":           {"it": "Consumo token per provider", "fr": "Consommation de tokens par fournisseur", "en": "Token usage per provider", "pt": "Consumo de tokens por fornecedor"},
     "d_setpin":          {"it": "Imposta o cambia il PIN di sessione", "fr": "Définir ou changer le PIN de session", "en": "Set or change session PIN", "pt": "Definir ou mudar o PIN de sessão"},
     "d_dormi":           {"it": "Standby (blocca con PIN)", "fr": "Veille (verrouiller avec PIN)", "en": "Standby (lock with PIN)", "pt": "Suspender (bloquear com PIN)"},
-    "d_esci":            {"it": "Esci da JARVIS", "fr": "Quitter JARVIS", "en": "Exit JARVIS", "pt": "Sair do JARVIS"},
+    "d_esci":            {"it": "Esci da Quadria", "fr": "Quitter Quadria", "en": "Exit Quadria", "pt": "Sair do Quadria"},
     "quit_label":        {"it": "Esci", "fr": "Quitter", "en": "Quit", "pt": "Sair"},
     "executing":         {"it": "Eseguo", "fr": "Exécution", "en": "Executing", "pt": "A executar"},
     "lang_changed_to":   {"it": "Lingua cambiata:", "fr": "Langue changée :", "en": "Language changed:", "pt": "Idioma alterado:"},
@@ -210,18 +210,18 @@ LANG_DATA = {
 
     "it": {
         "tts": "it",
-        "wake": ["jarvis", "jarvi", "giorvis", "giervi", "gervis"],
-        "sleep": ["jarvis dormi", "jarvis riposa", "dormi jarvis"],
+        "wake": ["quadria", "jarvis", "jarvi", "giorvis", "giervi", "gervis"],
+        "sleep": ["quadria dormi", "quadria riposa", "dormi quadria", "jarvis dormi", "jarvis riposa", "dormi jarvis"],
         "system": "RISPONDI SEMPRE E SOLO IN ITALIANO. Mai in altre lingue, mai in cinese.",
         "ui": {
-            "standby":       "😴 In standby — dì 'Jarvis' per attivare...",
+            "standby":       "😴 In standby — dì 'Quadria' per attivare...",
             "awake":         "☀️  Sveglio!",
             "sleeping":      "💤 Vado in standby.",
             "session_open":  "✅ Wake word! Sessione aperta per {min} min",
             "speak":         "🎙️  Parla...",
             "transcribed":   "🎙️  Trascritto: «{text}»",
             "not_owner":     "🔒 Voce non riconosciuta ({score:.2f})",
-            "ready":         "✅ JARVIS PRONTO",
+            "ready":         "✅ Quadria PRONTO",
             "goodbye":       "👋 Ciao!",
         },
         "commands": {
@@ -252,7 +252,7 @@ LANG_DATA = {
             "memory_empty":   "📭 Nessuna memoria.",
             "memory_cleared": "🗑️  Memoria cancellata.",
             "help": (
-                "📋 **Comandi JARVIS:**\n"
+                "📋 **Comandi Quadria:**\n"
                 "  /lingua — lingua corrente\n"
                 "  /cambia_lingua — cambia lingua\n"
                 "  /aggiungi lingua — aggiungi lingua\n"
@@ -268,18 +268,18 @@ LANG_DATA = {
 
     "fr": {
         "tts": "fr",
-        "wake": ["jarvis", "jarvi", "djarvis", "gervis", "jarvi"],
-        "sleep": ["jarvis dors", "jarvis repos", "dors jarvis"],
+        "wake": ["quadria", "jarvis", "jarvi", "djarvis", "gervis", "jarvi"],
+        "sleep": ["quadria dors", "quadria repos", "dors quadria", "jarvis dors", "jarvis repos", "dors jarvis"],
         "system": "RÉPONDS TOUJOURS ET UNIQUEMENT EN FRANÇAIS. Jamais en chinois ou autre langue.",
         "ui": {
-            "standby":       "😴 En veille — dis 'Jarvis' pour activer...",
+            "standby":       "😴 En veille — dis 'Quadria' pour activer...",
             "awake":         "☀️  Réveillé !",
             "sleeping":      "💤 Je vais en veille.",
             "session_open":  "✅ Mot de réveil ! Session ouverte pour {min} min",
             "speak":         "🎙️  Parlez...",
             "transcribed":   "🎙️  Transcrit : «{text}»",
             "not_owner":     "🔒 Voix non reconnue ({score:.2f})",
-            "ready":         "✅ JARVIS PRÊT",
+            "ready":         "✅ Quadria PRÊT",
             "goodbye":       "👋 Au revoir !",
         },
         "commands": {
@@ -310,7 +310,7 @@ LANG_DATA = {
             "memory_empty":   "📭 Aucun souvenir.",
             "memory_cleared": "🗑️  Mémoire effacée.",
             "help": (
-                "📋 **Commandes JARVIS :**\n"
+                "📋 **Commandes Quadria :**\n"
                 "  /langue — langue actuelle\n"
                 "  /changer langue — changer de langue\n"
                 "  /ajouter langue — ajouter une langue\n"
@@ -326,18 +326,18 @@ LANG_DATA = {
 
     "en": {
         "tts": "en",
-        "wake": ["jarvis", "jarvi", "gervis", "jarvis"],
-        "sleep": ["jarvis sleep", "jarvis rest", "sleep jarvis"],
+        "wake": ["quadria", "jarvis", "jarvi", "gervis", "jarvis"],
+        "sleep": ["quadria sleep", "quadria rest", "sleep quadria", "jarvis sleep", "jarvis rest", "sleep jarvis"],
         "system": "ALWAYS RESPOND IN ENGLISH ONLY. Never in Chinese or any other language.",
         "ui": {
-            "standby":       "😴 Standby — say 'Jarvis' to activate...",
+            "standby":       "😴 Standby — say 'Quadria' to activate...",
             "awake":         "☀️  Awake!",
             "sleeping":      "💤 Going to sleep.",
             "session_open":  "✅ Wake word! Session open for {min} min",
             "speak":         "🎙️  Speak...",
             "transcribed":   "🎙️  Transcribed: «{text}»",
             "not_owner":     "🔒 Voice not recognized ({score:.2f})",
-            "ready":         "✅ JARVIS READY",
+            "ready":         "✅ Quadria READY",
             "goodbye":       "👋 Goodbye!",
         },
         "commands": {
@@ -368,7 +368,7 @@ LANG_DATA = {
             "memory_empty":   "📭 No memories.",
             "memory_cleared": "🗑️  Memory cleared.",
             "help": (
-                "📋 **JARVIS Commands:**\n"
+                "📋 **Quadria Commands:**\n"
                 "  /language — current language\n"
                 "  /change language — change language\n"
                 "  /add language — add a language\n"
@@ -384,18 +384,18 @@ LANG_DATA = {
 
     "de": {
         "tts": "de",
-        "wake": ["jarvis", "jarvi", "gervis"],
-        "sleep": ["jarvis schlaf", "schlaf jarvis", "jarvis ruh"],
+        "wake": ["quadria", "jarvis", "jarvi", "gervis"],
+        "sleep": ["quadria schlaf", "schlaf quadria", "quadria ruh", "jarvis schlaf", "schlaf jarvis", "jarvis ruh"],
         "system": "Antworte IMMER NUR auf Deutsch. Niemals auf Chinesisch oder einer anderen Sprache.",
         "ui": {
-            "standby":       "😴 Bereitschaft — sag 'Jarvis' zum Aktivieren...",
+            "standby":       "😴 Bereitschaft — sag 'Quadria' zum Aktivieren...",
             "awake":         "☀️  Wach!",
             "sleeping":      "💤 Ich gehe in den Ruhezustand.",
             "session_open":  "✅ Aktivierungswort! Sitzung für {min} Min geöffnet",
             "speak":         "🎙️  Sprechen Sie...",
             "transcribed":   "🎙️  Transkribiert: «{text}»",
             "not_owner":     "🔒 Stimme nicht erkannt ({score:.2f})",
-            "ready":         "✅ JARVIS BEREIT",
+            "ready":         "✅ Quadria BEREIT",
             "goodbye":       "👋 Auf Wiedersehen!",
         },
         "commands": {
@@ -431,18 +431,18 @@ LANG_DATA = {
 
     "es": {
         "tts": "es",
-        "wake": ["jarvis", "jarvi", "hervis", "gervis"],
-        "sleep": ["jarvis duerme", "duerme jarvis", "jarvis descansa"],
+        "wake": ["quadria", "jarvis", "jarvi", "hervis", "gervis"],
+        "sleep": ["quadria duerme", "duerme quadria", "quadria descansa", "jarvis duerme", "duerme jarvis", "jarvis descansa"],
         "system": "RESPONDE SIEMPRE Y SOLO EN ESPAÑOL. Nunca en chino ni en otros idiomas.",
         "ui": {
-            "standby":       "😴 En espera — di 'Jarvis' para activar...",
+            "standby":       "😴 En espera — di 'Quadria' para activar...",
             "awake":         "☀️  ¡Despierto!",
             "sleeping":      "💤 Entrando en modo espera.",
             "session_open":  "✅ ¡Palabra de activación! Sesión abierta por {min} min",
             "speak":         "🎙️  Habla...",
             "transcribed":   "🎙️  Transcrito: «{text}»",
             "not_owner":     "🔒 Voz no reconocida ({score:.2f})",
-            "ready":         "✅ JARVIS LISTO",
+            "ready":         "✅ Quadria LISTO",
             "goodbye":       "👋 ¡Adiós!",
         },
         "commands": {
@@ -479,7 +479,7 @@ LANG_DATA = {
     "zh": {
         "tts": "zh",
         "wake": ["贾维斯", "jarvis", "贾维"],
-        "sleep": ["贾维斯休息", "jarvis休息", "贾维斯睡觉"],
+        "sleep": ["贾维斯休息", "quadria休息", "贾维斯睡觉", "贾维斯休息", "jarvis休息", "贾维斯睡觉"],
         "system": "始终只用中文回答。绝对不要用其他语言回答。",
         "ui": {
             "standby":       "😴 待机中 — 说'贾维斯'以激活...",
@@ -525,7 +525,7 @@ LANG_DATA = {
     "ja": {
         "tts": "ja",
         "wake": ["ジャービス", "jarvis", "ジャーヴィス"],
-        "sleep": ["ジャービス休んで", "jarvis休んで", "ジャービス寝て"],
+        "sleep": ["ジャービス休んで", "quadria休んで", "ジャービス寝て", "ジャービス休んで", "jarvis休んで", "ジャービス寝て"],
         "system": "常に日本語だけで答えてください。他の言語は絶対に使わないでください。",
         "ui": {
             "standby":       "😴 待機中 — 「ジャービス」と言って起動...",
@@ -570,7 +570,7 @@ LANG_DATA = {
     "ru": {
         "tts": "ru",
         "wake": ["джарвис", "jarvis", "жарвис"],
-        "sleep": ["джарвис спи", "jarvis спи", "джарвис отдыхай"],
+        "sleep": ["джарвис спи", "quadria спи", "джарвис отдыхай", "джарвис спи", "jarvis спи", "джарвис отдыхай"],
         "system": "Всегда отвечай ТОЛЬКО на русском языке. Никогда не используй другие языки.",
         "ui": {
             "standby":       "😴 Ожидание — скажи 'Джарвис' для активации...",
@@ -615,18 +615,18 @@ LANG_DATA = {
 
     "lb": {
         "tts": "fr",  # Lëtzebuergesch usa TTS francese come fallback
-        "wake": ["jarvis", "jarvi", "djarvis"],
-        "sleep": ["jarvis schlof", "schlof jarvis", "jarvis ro"],
+        "wake": ["quadria", "jarvis", "jarvi", "djarvis"],
+        "sleep": ["quadria schlof", "schlof quadria", "quadria ro", "jarvis schlof", "schlof jarvis", "jarvis ro"],
         "system": "Äntwert ëmmer NUR op Lëtzebuergesch. Ni op Chinesesch oder aner Sproochen.",
         "ui": {
-            "standby":       "😴 Am Standby — soe 'Jarvis' fir z'aktivéieren...",
+            "standby":       "😴 Am Standby — soe 'Quadria' fir z'aktivéieren...",
             "awake":         "☀️  Waakreg!",
             "sleeping":      "💤 Ech ginn an de Standby.",
             "session_open":  "✅ Wake Word! Sëtzung opgemaach fir {min} Min",
             "speak":         "🎙️  Schwätz...",
             "transcribed":   "🎙️  Transkribéiert: «{text}»",
             "not_owner":     "🔒 Stëmm net erkannt ({score:.2f})",
-            "ready":         "✅ JARVIS PRETT",
+            "ready":         "✅ Quadria PRETT",
             "goodbye":       "👋 Äddi!",
         },
         "commands": {
@@ -662,10 +662,10 @@ LANG_DATA = {
     # Fallback per lingue senza dati completi
     "pt": {
         "tts": "pt",
-        "wake": ["jarvis", "jarvi"],
-        "sleep": ["jarvis dorme", "dorme jarvis"],
+        "wake": ["quadria", "jarvis", "jarvi"],
+        "sleep": ["quadria dorme", "dorme quadria", "jarvis dorme", "dorme jarvis"],
         "system": "Responde SEMPRE E APENAS em português. Nunca em chinês ou outras línguas.",
-        "ui": {"standby": "😴 Em espera — diz 'Jarvis'...", "awake": "☀️  Acordado!", "sleeping": "💤 A dormir.", "session_open": "✅ Sessão aberta {min} min", "speak": "🎙️  Fala...", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 Voz não reconhecida ({score:.2f})", "ready": "✅ JARVIS PRONTO", "goodbye": "👋 Adeus!"},
+        "ui": {"standby": "😴 Em espera — diz 'Quadria'...", "awake": "☀️  Acordado!", "sleeping": "💤 A dormir.", "session_open": "✅ Sessão aberta {min} min", "speak": "🎙️  Fala...", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 Voz não reconhecida ({score:.2f})", "ready": "✅ Quadria PRONTO", "goodbye": "👋 Adeus!"},
         "commands": {"/língua": "/língua", "/línguas": "/línguas", "/mudar": "/mudar língua", "/adicionar": "/adicionar língua", "/remover": "/remover língua", "/lembrar": "/lembrar", "/memória": "/memória", "/esquecer": "/esquecer tudo", "/stats": "/stats", "/tts": "/tts", "/ajuda": "/ajuda"},
         "responses": {"current_lang": "🌍 Língua atual: **{name}**", "lang_changed": "✅ Língua alterada: **{name}**", "lang_added": "✅ {name} adicionada.", "lang_removed": "✅ {name} removida.", "lang_exists": "⚠️  {name} já está na lista.", "lang_not_found": "❌ Língua não encontrada: '{query}'", "one_lang_only": "Tem apenas uma língua.", "choose_lang": "🌍 Escolha a língua:", "invalid": "❌ Escolha inválida.", "memorized": "💾 Memorizado: '{fact}'", "memory_empty": "📭 Sem memórias.", "memory_cleared": "🗑️  Memória limpa.", "help": "📋 /ajuda para comandos"},
     },
@@ -692,40 +692,40 @@ LANG_DATA = {
 
     "nl": {
         "tts": "nl",
-        "wake": ["jarvis", "jarvi"],
-        "sleep": ["jarvis slaap", "slaap jarvis"],
+        "wake": ["quadria", "jarvis", "jarvi"],
+        "sleep": ["quadria slaap", "slaap quadria", "jarvis slaap", "slaap jarvis"],
         "system": "Antwoord ALTIJD en ALLEEN in het Nederlands. Nooit in het Chinees of een andere taal.",
-        "ui": {"standby": "😴 Standby — zeg 'Jarvis'...", "awake": "☀️  Wakker!", "sleeping": "💤 Naar standby.", "session_open": "✅ Activatiewoord! Sessie {min} min", "speak": "🎙️  Spreek...", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 Stem niet herkend ({score:.2f})", "ready": "✅ JARVIS KLAAR", "goodbye": "👋 Tot ziens!"},
+        "ui": {"standby": "😴 Standby — zeg 'Quadria'...", "awake": "☀️  Wakker!", "sleeping": "💤 Naar standby.", "session_open": "✅ Activatiewoord! Sessie {min} min", "speak": "🎙️  Spreek...", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 Stem niet herkend ({score:.2f})", "ready": "✅ Quadria KLAAR", "goodbye": "👋 Tot ziens!"},
         "commands": {"/taal": "/taal", "/talen": "/talen", "/wijzigen": "/taal wijzigen", "/toevoegen": "/taal toevoegen", "/verwijderen": "/taal verwijderen", "/onthouden": "/onthouden", "/geheugen": "/geheugen", "/vergeten": "/alles vergeten", "/stats": "/stats", "/tts": "/tts", "/hulp": "/hulp"},
         "responses": {"current_lang": "🌍 Huidige taal: **{name}**", "lang_changed": "✅ Taal gewijzigd: **{name}**", "lang_added": "✅ {name} toegevoegd.", "lang_removed": "✅ {name} verwijderd.", "lang_exists": "⚠️  {name} staat al in de lijst.", "lang_not_found": "❌ Taal niet gevonden: '{query}'", "one_lang_only": "Je hebt maar één taal.", "choose_lang": "🌍 Kies taal:", "invalid": "❌ Ongeldige keuze.", "memorized": "💾 Onthouden: '{fact}'", "memory_empty": "📭 Geen herinneringen.", "memory_cleared": "🗑️  Geheugen gewist.", "help": "📋 /hulp"},
     },
 
     "pl": {
         "tts": "pl",
-        "wake": ["jarvis", "jarvi"],
-        "sleep": ["jarvis śpij", "śpij jarvis"],
+        "wake": ["quadria", "jarvis", "jarvi"],
+        "sleep": ["quadria śpij", "śpij quadria", "jarvis śpij", "śpij jarvis"],
         "system": "Zawsze odpowiadaj TYLKO po polsku. Nigdy w języku chińskim ani innym.",
-        "ui": {"standby": "😴 Tryb czuwania — powiedz 'Jarvis'...", "awake": "☀️  Aktywny!", "sleeping": "💤 Przechodzę w tryb czuwania.", "session_open": "✅ Słowo aktywacji! Sesja {min} min", "speak": "🎙️  Mów...", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 Głos nierozpoznany ({score:.2f})", "ready": "✅ JARVIS GOTOWY", "goodbye": "👋 Do widzenia!"},
+        "ui": {"standby": "😴 Tryb czuwania — powiedz 'Quadria'...", "awake": "☀️  Aktywny!", "sleeping": "💤 Przechodzę w tryb czuwania.", "session_open": "✅ Słowo aktywacji! Sesja {min} min", "speak": "🎙️  Mów...", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 Głos nierozpoznany ({score:.2f})", "ready": "✅ Quadria GOTOWY", "goodbye": "👋 Do widzenia!"},
         "commands": {"/język": "/język", "/języki": "/języki", "/zmień": "/zmień język", "/dodaj": "/dodaj język", "/usuń": "/usuń język", "/zapamiętaj": "/zapamiętaj", "/pamięć": "/pamięć", "/zapomnij": "/zapomnij wszystko", "/stats": "/stats", "/tts": "/tts", "/pomoc": "/pomoc"},
         "responses": {"current_lang": "🌍 Bieżący język: **{name}**", "lang_changed": "✅ Język zmieniony na: **{name}**", "lang_added": "✅ {name} dodany.", "lang_removed": "✅ {name} usunięty.", "lang_exists": "⚠️  {name} już jest na liście.", "lang_not_found": "❌ Język nie znaleziony: '{query}'", "one_lang_only": "Masz tylko jeden język.", "choose_lang": "🌍 Wybierz język:", "invalid": "❌ Nieprawidłowy wybór.", "memorized": "💾 Zapamiętano: '{fact}'", "memory_empty": "📭 Brak wspomnień.", "memory_cleared": "🗑️  Pamięć wyczyszczona.", "help": "📋 /pomoc"},
     },
 
     "tr": {
         "tts": "tr",
-        "wake": ["jarvis", "jarvi", "cervis"],
-        "sleep": ["jarvis uyu", "uyu jarvis"],
+        "wake": ["quadria", "jarvis", "jarvi", "cervis"],
+        "sleep": ["quadria uyu", "uyu quadria", "jarvis uyu", "uyu jarvis"],
         "system": "Her zaman YALNIZCA Türkçe cevap ver. Asla başka dil kullanma.",
-        "ui": {"standby": "😴 Bekleme — 'Jarvis' de...", "awake": "☀️  Uyandım!", "sleeping": "💤 Bekleme moduna geçiyorum.", "session_open": "✅ Etkinleştirme kelimesi! {min} dk oturum", "speak": "🎙️  Konuş...", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 Ses tanınmadı ({score:.2f})", "ready": "✅ JARVIS HAZIR", "goodbye": "👋 Hoşça kal!"},
+        "ui": {"standby": "😴 Bekleme — 'Quadria' de...", "awake": "☀️  Uyandım!", "sleeping": "💤 Bekleme moduna geçiyorum.", "session_open": "✅ Etkinleştirme kelimesi! {min} dk oturum", "speak": "🎙️  Konuş...", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 Ses tanınmadı ({score:.2f})", "ready": "✅ Quadria HAZIR", "goodbye": "👋 Hoşça kal!"},
         "commands": {"/dil": "/dil", "/diller": "/diller", "/değiştir": "/dil değiştir", "/ekle": "/dil ekle", "/kaldır": "/dil kaldır", "/hatırla": "/hatırla", "/bellek": "/bellek", "/unut": "/hepsini unut", "/stats": "/stats", "/tts": "/tts", "/yardım": "/yardım"},
         "responses": {"current_lang": "🌍 Mevcut dil: **{name}**", "lang_changed": "✅ Dil değiştirildi: **{name}**", "lang_added": "✅ {name} eklendi.", "lang_removed": "✅ {name} kaldırıldı.", "lang_exists": "⚠️  {name} zaten listede.", "lang_not_found": "❌ Dil bulunamadı: '{query}'", "one_lang_only": "Yalnızca bir diliniz var.", "choose_lang": "🌍 Dil seçin:", "invalid": "❌ Geçersiz seçim.", "memorized": "💾 Hatırlandı: '{fact}'", "memory_empty": "📭 Bellek yok.", "memory_cleared": "🗑️  Bellek silindi.", "help": "📋 /yardım"},
     },
 
     "sv": {
         "tts": "sv",
-        "wake": ["jarvis", "jarvi"],
-        "sleep": ["jarvis sov", "sov jarvis"],
+        "wake": ["quadria", "jarvis", "jarvi"],
+        "sleep": ["quadria sov", "sov quadria", "jarvis sov", "sov jarvis"],
         "system": "Svara ALLTID och ENDAST på svenska. Aldrig på kinesiska eller andra språk.",
-        "ui": {"standby": "😴 Standby — säg 'Jarvis'...", "awake": "☀️  Vaken!", "sleeping": "💤 Går till standby.", "session_open": "✅ Aktiveringsfras! Session {min} min", "speak": "🎙️  Tala...", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 Röst ej igenkänd ({score:.2f})", "ready": "✅ JARVIS REDO", "goodbye": "👋 Hej då!"},
+        "ui": {"standby": "😴 Standby — säg 'Quadria'...", "awake": "☀️  Vaken!", "sleeping": "💤 Går till standby.", "session_open": "✅ Aktiveringsfras! Session {min} min", "speak": "🎙️  Tala...", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 Röst ej igenkänd ({score:.2f})", "ready": "✅ Quadria REDO", "goodbye": "👋 Hej då!"},
         "commands": {"/språk": "/språk", "/språk lista": "/språklista", "/byt": "/byt språk", "/lägg till": "/lägg till språk", "/ta bort": "/ta bort språk", "/kom ihåg": "/kom ihåg", "/minne": "/minne", "/glöm": "/glöm allt", "/stats": "/stats", "/tts": "/tts", "/hjälp": "/hjälp"},
         "responses": {"current_lang": "🌍 Nuvarande språk: **{name}**", "lang_changed": "✅ Språk ändrat till: **{name}**", "lang_added": "✅ {name} tillagd.", "lang_removed": "✅ {name} borttagen.", "lang_exists": "⚠️  {name} finns redan.", "lang_not_found": "❌ Språk ej hittat: '{query}'", "one_lang_only": "Du har bara ett språk.", "choose_lang": "🌍 Välj språk:", "invalid": "❌ Ogiltigt val.", "memorized": "💾 Ihågkommet: '{fact}'", "memory_empty": "📭 Inga minnen.", "memory_cleared": "🗑️  Minne rensat.", "help": "📋 /hjälp"},
     },
@@ -736,10 +736,10 @@ for _code in ALL_LANGUAGES:
     if _code not in LANG_DATA:
         LANG_DATA[_code] = {
             "tts": _code,
-            "wake": ["jarvis", "jarvi"],
-            "sleep": ["jarvis sleep", "sleep jarvis"],
+            "wake": ["quadria", "jarvis", "jarvi"],
+            "sleep": ["quadria sleep", "sleep quadria", "jarvis sleep", "sleep jarvis"],
             "system": f"Always respond ONLY in {ALL_LANGUAGES[_code]}. Never use other languages.",
-            "ui": {"standby": "😴 Standby...", "awake": "☀️", "sleeping": "💤", "session_open": "✅ {min}min", "speak": "🎙️", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 ({score:.2f})", "ready": "✅ JARVIS", "goodbye": "👋"},
+            "ui": {"standby": "😴 Standby...", "awake": "☀️", "sleeping": "💤", "session_open": "✅ {min}min", "speak": "🎙️", "transcribed": "🎙️  «{text}»", "not_owner": "🔒 ({score:.2f})", "ready": "✅ Quadria", "goodbye": "👋"},
             "commands": {"/language": "/language", "/stats": "/stats", "/tts": "/tts", "/help": "/help"},
             "responses": {"current_lang": "🌍 **{name}**", "lang_changed": "✅ **{name}**", "lang_added": "✅ {name}", "lang_removed": "✅ {name}", "lang_exists": "⚠️  {name}", "lang_not_found": "❌ '{query}'", "one_lang_only": "Only one language.", "choose_lang": "🌍 Choose:", "invalid": "❌ Invalid.", "memorized": "💾 '{fact}'", "memory_empty": "📭 Empty.", "memory_cleared": "🗑️  Cleared.", "help": "📋 /help"},
         }

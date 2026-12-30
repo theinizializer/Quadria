@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app_config import Settings
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 
 
 class ProviderRegressionTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class ProviderRegressionTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.environment=patch.dict(os.environ,{'XDG_DATA_HOME':self.temp.name+'/data'})
         self.environment.start()
-        self.app=Jarvis(settings=Settings(Path(self.temp.name)/'config'))
+        self.app=desktop(settings=Settings(Path(self.temp.name)/'config'))
         self.app.settings.secrets={'CEREBRAS_API_KEY':'fake-c','NVIDIA_API_KEY':'fake-n','GROQ_API_KEY':'fake-g'}
         self.app.role='admin'
 

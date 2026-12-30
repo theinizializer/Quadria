@@ -1,7 +1,6 @@
 """Additive, content-addressed KyGlove releases. The reference sketch is input only."""
 import hashlib
 import json
-import os
 import threading
 from pathlib import Path
 import re
@@ -10,7 +9,7 @@ import tempfile
 
 from task_io import run_command
 
-ROOT = Path(os.environ.get('KYGLOVE_ROOT') or Path(__file__).resolve().parents[1] / 'kyglove-firmware').expanduser().resolve()
+ROOT = Path(__file__).resolve().parents[1] / 'kyglove-firmware'
 SKETCH = 'KYGlove_MPU6050'
 STORE = ROOT / 'jarvis-extensions'
 BASE = '2026.11.11-ota5-gyro'
@@ -79,23 +78,6 @@ def release(rev):
     return proof, data
 
 
-PUBLIC_MANIFEST = "62afe2b5feecb225bef161ef0745acf6d55284bb2d7556466f366bfc01ec6120"
-LEGACY_MANIFEST = "af0c195dd9127536513a5d7e04ffcbf201fcf9b7e22390bafa319a79a674d956"
-
-
-def baseline():
-    manifest = (ROOT/'build-info.json').read_bytes()
-    kind = digest(manifest)
-    if kind not in {PUBLIC_MANIFEST, LEGACY_MANIFEST}:
-        raise ValueError('Manifest OTA5 inatteso.')
-    info = json.loads(manifest)
-    if kind == PUBLIC_MANIFEST:
-        private = json.loads((ROOT/'firmware_OTA/baseline.json').read_bytes())
-        for path in ['firmware_OTA/KYGlove_OTA5_GIROSCOPIO.bin', SKETCH+'/KyGloveLocal.h']:
-            info['sha256'][path] = private[Path(path).name]
-    return info
-
-
 def build(rev, cancel=None):
     cancel = cancel or threading.Event()
     root = directory(rev)
@@ -104,7 +86,10 @@ def build(rev, cancel=None):
         raise ValueError('Seleziona una revisione con estensioni.')
     if (root / 'verified').exists():
         return release(rev)[0]
-    info = baseline()
+    manifest = (ROOT / 'build-info.json').read_bytes()
+    if digest(manifest) != 'af0c195dd9127536513a5d7e04ffcbf201fcf9b7e22390bafa319a79a674d956':
+        raise ValueError('Il manifest non corrisponde alla baseline OTA5 verificata.')
+    info = json.loads(manifest)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         work = Path(tmp)
         sketch = work / SKETCH

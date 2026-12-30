@@ -10,7 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app_config import Settings
 from commands_module import CommandContext, dispatch
-from jarvis_v10 import Jarvis
+from desktop_fixture import desktop
 from agent_runtime import find_files, read_text, CONFIRM_PREFIX
 
 
@@ -28,7 +28,7 @@ class AgentRegressionTests(unittest.TestCase):
         self.environment.start()
         self.home_patch = patch('pathlib.Path.home', return_value=self.home)
         self.home_patch.start()
-        self.jarvis = Jarvis(settings=Settings(self.home / 'config/jarvis'))
+        self.jarvis = desktop(settings=Settings(self.home / 'config/jarvis'))
         self.jarvis.role = 'admin'
 
     def tearDown(self):

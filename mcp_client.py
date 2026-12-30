@@ -7,6 +7,17 @@ import subprocess
 import threading
 from collections import deque
 
+# Service keys live in JARVIS's environment. A child only gets the runtime
+# settings needed to start and the variables configured for that server.
+_RUNTIME_ENV = frozenset({
+    'HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE',
+    'TMPDIR', 'TZ', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME',
+    'XDG_RUNTIME_DIR', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY',
+    'SYSTEMROOT', 'WINDIR', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
+    'PATHEXT', 'COMSPEC', 'TEMP', 'TMP', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
+})
+
+
 class MCPClient:
     def __init__(self, spec, timeout=20):
         self.spec, self.timeout = spec, timeout
@@ -31,9 +42,11 @@ class MCPClient:
             if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
                 raise ValueError('Le variabili MCP devono essere stringhe')
             self._responses = queue.Queue()
+            runtime = {k: v for k, v in os.environ.items() if k in _RUNTIME_ENV}
             self.process = subprocess.Popen([command, *args], stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
-                env={**os.environ, **env}, bufsize=1)
+                env={**runtime, **env}, bufsize=1,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             process, responses = self.process, self._responses
             threading.Thread(target=self._read, args=(process, responses), daemon=True).start()
             threading.Thread(target=self._read_errors, args=(process,), daemon=True).start()

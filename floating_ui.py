@@ -1,10 +1,11 @@
-"""Detachable cores and a compact composer sharing the current JARVIS conversation."""
+"""Detachable cores and a compact composer sharing the current Quadria conversation."""
 import time
 import os
 import tkinter as tk
 from tkinter import ttk
 from desktop_visibility import DesktopVisibility
-from jarvis_hud import HudCore, OrbitalCore
+from ambient_ui import AmbientCore, VoiceCore, FONT, cairo
+from jarvis_hud import OrbitalCore
 from satellite_client import SatelliteClient
 
 
@@ -32,13 +33,17 @@ class FloatingUIMixin:
                 elif action=='stop':self._interrupt_speech()
                 elif action=='standby':self._toggle_voice_standby()
         self._sync_floating_core()
-        self.root.after(50, self._floating_watch)
+        self.root.after(25 if self.jarvis.voice_mode else 50, self._floating_watch)
 
     def _satellite_state(self, visible):
         if visible and self._satellite is None:
-            self._satellite=SatelliteClient()
+            if os.name == 'nt':
+                from windows_support import WindowsSatellite
+                self._satellite = WindowsSatellite(self.root, self.jarvis._cfg)
+            else:
+                self._satellite=SatelliteClient()
             self._desktop_visibility.satellite_pid=self._satellite.pid
-        if self._satellite is None:return
+        if self._satellite is None or (not visible and not self._satellite.visible):return
         now=time.monotonic()
         state='approval' if self.jarvis.role=='locked' else self._hud_state(now)
         voice,engine=self.jarvis._voice_input,self.jarvis._tts_engine
@@ -46,7 +51,8 @@ class FloatingUIMixin:
                engine.playback_level if engine and state=='speaking' else 0)
         cfg=self.jarvis._cfg
         self._satellite.update(visible=visible,mode='voice' if self.jarvis.voice_mode and self.jarvis.role!='locked' else 'text',
-            state=state,level=round(level,2),theme=[cfg.get('hud_theme'),cfg.get('hud_color'),cfg.get('hud_glow',55),self.bg])
+            state=state, level=round(level, 3), motion=cfg.get('motion', 'full'),
+            theme=self.active_theme, language=self.tr.lang)
 
     def _sync_floating_core(self):
         if self.closed:
@@ -60,8 +66,7 @@ class FloatingUIMixin:
             return
         focused = self.root.focus_displayof()
         top = focused.winfo_toplevel() if focused else None
-        if (not (self._floating_core and self._floating_core._expanded) and self.page=='Conversazione'
-                and self._desktop_visibility.active_pid==os.getpid()):
+        if (not (self._floating_core and self._floating_core._expanded) and self._desktop_visibility.active_pid==os.getpid()):
             self._withdraw_floating_core()
             return
         if self._floating_core and top is self._floating_core:
@@ -72,9 +77,8 @@ class FloatingUIMixin:
         if self._floating_core and self._floating_core._expanded and top is not self._floating_core:
             self._toggle_floating_chat(False)
         if top and top is not self._floating_core:
-            if top is not self.root or self.page == 'Conversazione':
-                self._withdraw_floating_core()
-                return
+            self._withdraw_floating_core()
+            return
         mode = 'voice' if self.jarvis.voice_mode else 'text'
         if self._floating_core and self._floating_mode != mode:
             self._hide_floating_core()
@@ -83,7 +87,8 @@ class FloatingUIMixin:
         if self._floating_core._expanded:
             self._satellite_state(False)
         else:
-            self._floating_core.withdraw()
+            if self._floating_core.winfo_viewable():
+                self._floating_core.withdraw()
             self._satellite_state(True)
 
     def _position_floating_core(self, expanded=False):
@@ -95,11 +100,14 @@ class FloatingUIMixin:
         self._floating_mode = mode
         window = self._floating_core = tk.Toplevel(self.root)
         window.withdraw()
-        window.title('JARVIS · ' + ('voce' if mode == 'voice' else 'chat rapida'))
+        window.title('Quadria · ' + ('voce' if mode == 'voice' else self.tr('chat rapida')))
         # Keep the composer managed: unmanaged XWayland windows can lose keyboard input.
         window.overrideredirect(False)
         # Ordinary utility windows remain below compositor fullscreen windows.
-        window.attributes('-type', 'utility')
+        if os.name == 'nt':
+            window.attributes('-toolwindow', True)
+        else:
+            window.attributes('-type', 'utility')
         window.attributes('-topmost', True)
         window.configure(bg=self.bg, highlightbackground=self.hud.blue, highlightthickness=1)
         window._expanded = False
@@ -108,7 +116,10 @@ class FloatingUIMixin:
                            cursor='hand2')
         canvas.pack(fill='x')
         window._canvas = canvas
-        core = (OrbitalCore if mode == 'voice' else HudCore)(canvas)
+        if mode == 'voice':
+            core = (VoiceCore if cairo is not None else OrbitalCore)(canvas)
+        else:
+            core = AmbientCore(canvas, captions=False)
         window._core = core
         window._theme = None
         canvas.bind('<Configure>', lambda event: core.resize(event.width, event.height))
@@ -118,26 +129,26 @@ class FloatingUIMixin:
             canvas.bind('<Button-1>', lambda _: self._toggle_voice_standby())
         self._floating_chat = ttk.Frame(window, padding=(10, 0, 10, 4))
         self._floating_transcript = tk.Text(self._floating_chat, height=8, wrap='word', state='disabled',
-                    bg=self.panel, fg='#ECF1F7', font=('Noto Sans', 10), borderwidth=0,
+                    bg=self.panel, fg='#ECF1F7', font=(FONT, 10), borderwidth=0,
                     highlightthickness=0, padx=10, pady=10)
         self._floating_transcript.pack(fill='both', expand=True)
         self._floating_entry = tk.Text(self._floating_chat, height=2, wrap='word', bg=self.surface,
-                    fg='#ECF1F7', insertbackground=self.hud.accent, font=('Noto Sans', 11), padx=8, pady=8,
+                    fg='#ECF1F7', insertbackground=self.hud.accent, font=(FONT, 11), padx=8, pady=8,
                     highlightthickness=1, highlightbackground=self.hud.blue, relief='flat')
         self._floating_entry.pack(fill='x', pady=(8, 4))
         if mode=='text' and self._floating_saved_draft and self._floating_saved_draft[0]==self.jarvis.session_user:
             self._floating_entry.insert('1.0',self._floating_saved_draft[1])
         self._floating_entry.bind('<Return>', self._send_floating_message)
         self._floating_entry.bind('<Shift-Return>', lambda _: None)
-        self._floating_send = ttk.Button(self._floating_chat, text='Invia', style='Primary.TButton',
+        self._floating_send = ttk.Button(self._floating_chat, text=self.tr('Invia'), style='Primary.TButton',
                                         command=self._send_floating_message)
         self._floating_send.pack(anchor='e')
-        self._floating_hint = tk.StringVar(value='Clicca il nucleo per scrivere' if mode == 'text' else 'Conversazione vocale')
-        ttk.Label(window, textvariable=self._floating_hint, anchor='center', font=('Noto Sans', 9)).pack(fill='x')
+        self._floating_hint = self.tr.var('Clicca il nucleo per scrivere' if mode == 'text' else 'Conversazione vocale')
+        ttk.Label(window, textvariable=self._floating_hint, anchor='center', font=(FONT, 9)).pack(fill='x')
         controls = ttk.Frame(window, padding=(8, 4, 8, 8))
         controls.pack(side='bottom', fill='x')
-        ttk.Button(controls, text='Apri JARVIS', command=self._restore_main_window).pack(side='left', expand=True)
-        self._floating_stop = ttk.Button(controls, text='Zittisci', command=self._interrupt_speech)
+        ttk.Button(controls, text=self.tr('Apri Quadria'), command=self._restore_main_window).pack(side='left', expand=True)
+        self._floating_stop = ttk.Button(controls, text=self.tr('Zittisci'), command=self._interrupt_speech)
         self._floating_stop.pack(side='right', expand=True)
         window.bind('<Escape>', lambda _: self._toggle_floating_chat(False))
         def animate():
@@ -149,7 +160,7 @@ class FloatingUIMixin:
                     window.withdraw()
                 else:
                     cfg = self.jarvis._cfg
-                    theme = (cfg.get('hud_theme'), cfg.get('hud_color'), cfg.get('hud_glow', 55), self.bg)
+                    theme = self.active_theme
                     if theme != window._theme:
                         core.set_theme(*theme)
                         window._theme = theme
@@ -160,8 +171,8 @@ class FloatingUIMixin:
                              engine.playback_level if engine and state == 'speaking' else 0)
                     core.tick(started, state, cfg.get('motion', 'full'), level)
                     if mode == 'voice':
-                        self._floating_hint.set('Standby · clicca per risvegliare' if self.jarvis.voice_sleeping
-                                                else 'Clicca il nucleo per dormire')
+                        self._floating_hint.set(self.tr('Standby · clicca per risvegliare') if self.jarvis.voice_sleeping
+                                                else self.tr('Clicca il nucleo per dormire'))
                     self._update_floating_chat()
             cost = (time.monotonic()-started)*1000
             self.root.after(max(4, round(20-cost)) if window.winfo_viewable() else 150, animate)
@@ -181,7 +192,7 @@ class FloatingUIMixin:
             window.lift()
             window._focus_deadline = time.monotonic()+.4
             self._floating_chat.pack(fill='both', expand=True, after=window.winfo_children()[0])
-            self._floating_hint.set('Chat corrente · Invio per inviare')
+            self._floating_hint.set(self.tr('Chat corrente · Invio per inviare'))
             def focus_composer():
                 if self._floating_core is not window or not window._expanded:
                     return
@@ -193,7 +204,7 @@ class FloatingUIMixin:
             self._update_floating_chat()
         else:
             self._floating_chat.pack_forget()
-            self._floating_hint.set('Clicca il nucleo per scrivere')
+            self._floating_hint.set(self.tr('Clicca il nucleo per scrivere'))
             window.withdraw()
 
     def _update_floating_chat(self):
@@ -211,11 +222,11 @@ class FloatingUIMixin:
             self._floating_transcript.configure(state='disabled')
             self._floating_transcript.see('end')
         if self.busy:
-            self._floating_hint.set('JARVIS sta rispondendo…')
+            self._floating_hint.set(self.tr('Quadria sta rispondendo…'))
         elif self.jarvis.tool_approval_pending:
-            self._floating_hint.set('Apri JARVIS per autorizzare l’operazione')
+            self._floating_hint.set(self.tr('Apri Quadria per autorizzare l’operazione'))
         else:
-            self._floating_hint.set('Chat corrente · Invio per inviare')
+            self._floating_hint.set(self.tr('Chat corrente · Invio per inviare'))
 
     def _send_floating_message(self, _=None):
         text = self._floating_entry.get('1.0', 'end-1c').strip()
@@ -236,7 +247,8 @@ class FloatingUIMixin:
         if self._floating_core and self._floating_core.winfo_exists():
             if self._floating_core._expanded:
                 self._toggle_floating_chat(False)
-            self._floating_core.withdraw()
+            if self._floating_core.winfo_viewable():
+                self._floating_core.withdraw()
 
     def _hide_floating_core(self):
         self._satellite_state(False)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Transactional per-user JARVIS installer. Never deletes credentials or user data."""
+"""Transactional per-user Quadria installer. Never deletes credentials or user data."""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -14,18 +14,27 @@ import venv
 from datetime import datetime
 from pathlib import Path
 from app_config import atomic_write
+from installation import AccountSetup
+from setup_ui import prompt_owner
 
 ROOT = Path(__file__).resolve().parent
 ICON_SIZES=(16,22,24,32,48,64,128,256)
 APP_FILES = (
-    'assets/jarvis-icon-v2.png', 'INSTALLATION.md',
+    'bin/whisper-cli', 'bin/whisper-LICENSE.txt',
+    'installation.py', 'setup_ui.py', 'windows_install.py', 'windows/Installa.cmd',
+    'windows_support.py', 'windows_audio.py', 'windows_start.py', 'windows_components.py', 'windows_check.py',
+    'requirements-windows.txt', 'requirements-mic-windows.txt', 'requirements-vision-windows.txt',
+    'windows/launcher.c', 'windows/launcher.rc', 'windows/build_launcher.sh', 'windows/package.py', 'windows/build.py',
+    'windows/Componenti.cmd', 'windows/Diagnostica.cmd', 'windows/Terminale.cmd', 'windows/LEGGIMI.txt',
+    'assets/jarvis-icon-v2.png', 'assets/clover.png', 'assets/clover-small.png', 'assets/clover-full.png',
+    'assets/quadrifoglio.svg', 'living_clover.py',
     *(f'assets/icons/jarvis-{size}.png' for size in ICON_SIZES),
     'discord_runtime.py','discord_ui.py','requirements-discord.txt',
     'session_idle.py', 'microphone_feed.py', 'satellite_client.py', 'satellite_core.py',
-    'voice_commands.py',
-    'speech_output.py', 'vector_scene.py', 'desktop_visibility.py', 'floating_ui.py', 'requirements-desktop.txt',
+    'voice_commands.py', 'ui_language.py',
+    'speech_output.py', 'speech_input.py', 'speech_models.py', 'speech_ui.py', 'local_voice.py', 'vector_scene.py', 'desktop_visibility.py', 'floating_ui.py', 'requirements-desktop.txt',
     'task_io.py', 'provider_context.py', 'web_scraper.py', 'api_key_pool.py',
-    'jarvis_v10.py', 'jarvis_app.py', 'jarvis_hud.py', 'provider_fallback.py', 'chat_store.py', 'chat_view.py', 'app_config.py', 'commands_module.py', 'mcp_client.py', 'agent_runtime.py',
+    'jarvis_v10.py', 'jarvis_app.py', 'ambient_ui.py', 'quadria_graphics.py', 'quadria_theme.py', 'appearance_ui.py', 'jarvis_hud.py', 'provider_fallback.py', 'chat_store.py', 'chat_view.py', 'app_config.py', 'commands_module.py', 'mcp_client.py', 'agent_runtime.py',
     'installer.py', 'project_audit.py', 'jarvis_memory_engine.py', 'persona_module.py',
     'language_module.py', 'translator_module.py', 'command_policy.py', 'utils_module.py',
     'audio_checks.py', 'voice_ui.py', 'voice_session.py', 'vision_ui.py', 'vision_runtime.py', 'requirements-vision.txt',
@@ -33,9 +42,10 @@ APP_FILES = (
     'web_module.py', 'site_analyzer.py', 'api_module.py', 'agent_module.py', 'blender_module.py',
     'email_module.py', 'discord_module.py', 'discord_voice_module.py', 'sepformer_server.py',
     'install.sh', 'install_from_code.sh', 'reinstall.sh', 'avvia_jarvis.sh',
-    'jarvis.desktop', 'assets/jarvis.svg', 'README.md', 'requirements-voice.txt',
+    'jarvis.desktop', 'assets/jarvis.svg', 'README.md', 'INSTALLATION.md', 'LICENSE', 'requirements-voice.txt',
 )
-REQUIRED = ('discord_runtime.py','discord_ui.py','requirements-discord.txt','session_idle.py', 'microphone_feed.py', 'satellite_client.py', 'satellite_core.py', 'voice_commands.py', 'speech_output.py', 'vector_scene.py', 'desktop_visibility.py', 'floating_ui.py', 'requirements-desktop.txt', 'audio_checks.py', 'voice_ui.py', 'voice_session.py', 'vision_ui.py', 'vision_runtime.py', 'task_io.py', 'provider_context.py', 'web_scraper.py', 'api_key_pool.py', 'jarvis_v10.py', 'jarvis_app.py', 'jarvis_hud.py', 'provider_fallback.py', 'chat_store.py', 'chat_view.py', 'app_config.py', 'commands_module.py', 'agent_runtime.py',
+REQUIRED = ('installation.py', 'setup_ui.py', 'pin_auth.py', 'user_registry.py', 'living_clover.py', 'assets/quadrifoglio.svg',
+            'discord_runtime.py','discord_ui.py','requirements-discord.txt','session_idle.py', 'microphone_feed.py', 'satellite_client.py', 'satellite_core.py', 'voice_commands.py', 'ui_language.py', 'speech_output.py', 'speech_input.py', 'speech_models.py', 'speech_ui.py', 'local_voice.py', 'vector_scene.py', 'desktop_visibility.py', 'floating_ui.py', 'requirements-desktop.txt', 'audio_checks.py', 'voice_ui.py', 'voice_session.py', 'vision_ui.py', 'vision_runtime.py', 'task_io.py', 'provider_context.py', 'web_scraper.py', 'api_key_pool.py', 'jarvis_v10.py', 'jarvis_app.py', 'ambient_ui.py', 'quadria_graphics.py', 'quadria_theme.py', 'appearance_ui.py', 'jarvis_hud.py', 'provider_fallback.py', 'chat_store.py', 'chat_view.py', 'app_config.py', 'commands_module.py', 'agent_runtime.py',
             'mcp_client.py', 'installer.py', 'project_audit.py', 'skills/skill_base.py')
 
 
@@ -54,7 +64,7 @@ def managed_files(source):
         path = source / relative
         if path.is_symlink() or not path.resolve().is_relative_to(source.resolve()):
             raise ValueError('Collegamento simbolico non ammesso nel pacchetto: ' + str(relative))
-    missing = set(REQUIRED) - {str(p) for p in paths}
+    missing = set(REQUIRED) - {p.as_posix() for p in paths}
     if missing:
         raise ValueError('Pacchetto incompleto: ' + ', '.join(sorted(missing)))
     for relative in paths:
@@ -63,7 +73,7 @@ def managed_files(source):
     return sorted(set(paths))
 
 
-def install_desktop(destination, home=None):
+def install_desktop(destination, home=None, *, finish=None):
     home = Path(home) if home else Path.home()
     local_bin = home / '.local/bin'
     data = Path(os.environ.get('XDG_DATA_HOME', str(home / '.local/share')))
@@ -82,7 +92,7 @@ def install_desktop(destination, home=None):
     shortcuts=[shortcut] if shortcut.is_file() else []
     desktop_backup = destination / 'backups' / ('desktop-' + uuid.uuid4().hex[:8])
     desktop_backup.mkdir(parents=True)
-    targets = (local_bin / 'jarvis', applications / 'jarvis.desktop', *icons, *obsolete,*shortcuts)
+    targets = (local_bin / 'jarvis', local_bin / 'quadria', applications / 'jarvis.desktop', *icons, *obsolete,*shortcuts)
     originals = {}
     for index, target in enumerate(targets):
         if target.is_file():
@@ -98,22 +108,26 @@ def install_desktop(destination, home=None):
         for target in obsolete:
             if target.is_file():target.unlink()
         import shlex
-        launcher = local_bin / 'jarvis'
+        launcher = local_bin / 'quadria'
         atomic_write(launcher, '#!/usr/bin/env bash\nexec ' + shlex.quote(str(destination / 'avvia_jarvis.sh')) + ' "$@"\n', 0o755)
+        atomic_write(local_bin/'jarvis', launcher.read_text(encoding='utf-8'), 0o755)
         # Desktop Exec uses double-quote escaping, not shell single-quote escaping.
         def quote(path):
             return '"' + str(path).replace('\\', '\\\\').replace('"', '\\"').replace('`', '\\`').replace('$', '\\$').replace('%', '%%') + '"'
-        desktop = ('[Desktop Entry]\nVersion=1.0\nType=Application\nName=JARVIS\n'
+        desktop = ('[Desktop Entry]\nVersion=1.0\nType=Application\nName=Quadria\n'
             'Comment=Assistente AI personale\nExec=' + quote(launcher) + '\nIcon=' + str(icon) +
             '\nTerminal=false\nStartupNotify=true\nStartupWMClass=jarvis\nCategories=Utility;Science;\n')
         atomic_write(applications / 'jarvis.desktop', desktop, 0o644)
         for target in shortcuts:
             lines=target.read_text(encoding='utf-8').splitlines()
-            lines=[line for line in lines if not line.startswith('Icon=')]
+            lines=['Name=Quadria' if line.lower()=='name=jarvis' else line for line in lines if not line.startswith('Icon=')]
             index=lines.index('[Desktop Entry]')+1
             lines.insert(index,'Icon='+str(icon))
             atomic_write(target,'\n'.join(lines)+'\n',0o644)
-    except Exception:
+        # Include the final account write in the same rollback boundary as the shortcuts.
+        if finish is not None:
+            finish()
+    except BaseException:
         for target, saved in originals.items():
             if saved:
                 shutil.copy2(saved, target)
@@ -123,7 +137,9 @@ def install_desktop(destination, home=None):
     return applications / 'jarvis.desktop'
 
 
-def install_project(mode='local', source=None, destination=None, desktop=True, voice=False, dry_run=False, *, vision=False, desktop_effects=False):
+def install_project(mode='local', source=None, destination=None, desktop=True, voice=False, dry_run=False, *, vision=False, desktop_effects=False, terminal=False):
+    if os.name == 'nt' and not dry_run:
+        raise RuntimeError('Su Windows estrai il pacchetto completo e avvia Installa.cmd. Usa Componenti.cmd per le opzioni.')
     if mode not in ('local', 'import', 'reinstall'):
         raise ValueError('Modalità installer non valida')
     destination = Path(destination or ROOT).expanduser().absolute()
@@ -134,7 +150,8 @@ def install_project(mode='local', source=None, destination=None, desktop=True, v
         source = Path(source).expanduser().resolve()
     elif mode == 'import':
         source = downloads_source().resolve()
-    elif mode == 'reinstall' and snapshot.is_dir():
+    elif mode == 'reinstall' and (snapshot / 'installation.py').is_file() and (snapshot / 'speech_models.py').is_file():
+        # Snapshots from older versions could restore the unauthenticated first run.
         source = snapshot
     else:
         source = ROOT
@@ -161,6 +178,8 @@ def install_project(mode='local', source=None, destination=None, desktop=True, v
     fresh_snapshot = None
     manifest_path = destination / '.install-manifest.json'
     try:
+        setup = AccountSetup(legacy=destination / 'users.json',
+                             prompt=lambda: prompt_owner(terminal=terminal))
         backup.mkdir(parents=True)
         if manifest_path.exists():
             shutil.copy2(manifest_path, backup / 'manifest.json')
@@ -209,7 +228,7 @@ def install_project(mode='local', source=None, destination=None, desktop=True, v
         if env_path.exists() or env_path.is_symlink():
             os.replace(env_path, backup / 'venv')
             old_env = True
-        os.symlink(runtime, env_path, target_is_directory=True)
+        os.symlink(runtime.relative_to(destination), env_path, target_is_directory=True)
         for name in ('install.sh', 'install_from_code.sh', 'reinstall.sh', 'avvia_jarvis.sh'):
             if (destination / name).exists():
                 (destination / name).chmod(0o755)
@@ -228,11 +247,13 @@ def install_project(mode='local', source=None, destination=None, desktop=True, v
         manifest = {'files': {str(p): hashlib.sha256((destination / p).read_bytes()).hexdigest() for p in files}}
         atomic_write(previous_path, json.dumps(manifest, indent=2) + '\n')
         if desktop:
-            install_desktop(destination)
+            install_desktop(destination, finish=setup.complete)
+        else:
+            setup.complete()
         # Existing secrets remain byte-for-byte in place; downloaded secrets are never imported.
-        plan.update(backup=str(backup), result='Installazione completata. Credenziali e dati conservati.')
+        plan.update(backup=str(backup), result='Installazione completata. Apri Quadria e accedi con la tua password.')
         return plan
-    except Exception:
+    except BaseException:
         if snapshot_installed and snapshot.exists():
             shutil.rmtree(snapshot)
         if snapshot_moved:
@@ -274,9 +295,10 @@ def main():
     parser.add_argument('--voice', action='store_true', help='Installa anche le dipendenze vocali (richiede rete)')
     parser.add_argument('--desktop-effects', action='store_true', help='Installa rendering vettoriale e osservatore fullscreen KDE (richiede rete)')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--terminal', action='store_true', help='Configura il primo account dal terminale')
     args = parser.parse_args()
     try:
-        result = install_project(args.mode, args.source, args.destination, not args.no_desktop, args.voice, args.dry_run, vision=args.vision, desktop_effects=args.desktop_effects)
+        result = install_project(args.mode, args.source, args.destination, not args.no_desktop, args.voice, args.dry_run, vision=args.vision, desktop_effects=args.desktop_effects, terminal=args.terminal)
     except Exception as exc:
         parser.exit(1, 'Installazione non completata: ' + str(exc) + '\n')
     print(json.dumps(result, indent=2, ensure_ascii=False))

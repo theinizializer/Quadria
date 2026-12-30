@@ -12,11 +12,17 @@ from pathlib import Path
 
 class TTSEngine:
     def __init__(self, lang='it', mem_dir=Path.home() / 'jarvis_memory',
-                 pa_name=None, event_fn=None):
+                 pa_name=None, event_fn=None, settings=None):
+        self.settings = settings or ('gtts', '', 1.0, 'cpu')
+        self._local = None
         self.lang = lang
         self.mem_dir = Path(mem_dir)
         self.mem_dir.mkdir(parents=True, exist_ok=True)
-        self._player = next((p for p in ('mpg123', 'ffplay', 'cvlc') if shutil.which(p)), None)
+        players = ('mpg123', 'ffplay', 'cvlc') if self.settings[0] == 'gtts' else (
+            'pw-play', 'paplay', 'aplay', 'ffplay', 'cvlc')
+        self._player = next((p for p in players if shutil.which(p)), None)
+        if sys.platform == 'win32':
+            self._player = 'winsound'
         self._text_q, self._audio_q = queue.Queue(), queue.Queue()
         self._lock = threading.RLock()
         self._epoch = self._pending = 0
@@ -52,7 +58,7 @@ class TTSEngine:
 
     @staticmethod
     def _audio_envelope(path):
-        if not shutil.which('ffmpeg'):
+        if sys.platform == 'win32' or not shutil.which('ffmpeg'):
             return ()
         try:
             import array
@@ -95,7 +101,7 @@ class TTSEngine:
 
     def say(self, text):
         if not self._player:
-            raise RuntimeError('Nessun lettore audio installato (mpg123 o ffplay).')
+            raise RuntimeError('Nessun lettore audio installato. Installa ffplay.')
         chunks = list(self._chunks(text or ''))
         with self._lock:
             if self._closed:
@@ -141,14 +147,17 @@ class TTSEngine:
     def _current(self, epoch):
         return not self._closed and epoch == self._epoch
 
-    def _run(self, command, epoch, kind, timeout):
+    def _run(self, command, epoch, kind, timeout, payload=None):
         with self._lock:
             if not self._current(epoch):
                 return False
-            process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            process = subprocess.Popen(command, stdin=subprocess.PIPE if payload else subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             self._processes[kind] = process
         try:
-            return process.wait(timeout=timeout) == 0
+            process.communicate(payload, timeout=timeout)
+            return process.returncode == 0
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
@@ -169,9 +178,23 @@ class TTSEngine:
                 self._emit('ready')
 
     def _synthesize(self, text, lang, path, epoch):
-        # A separate process makes a stalled network request cancellable even with older gTTS.
-        code = 'import sys; from gtts import gTTS; gTTS(text=sys.argv[1],lang=sys.argv[2],lang_check=False).save(sys.argv[3])'
-        return self._run([sys.executable, '-c', code, text, lang, str(path)], epoch, 'generation', 15)
+        backend, speaker, speed, mode = self.settings
+        if backend in ('kokoro', 'kokoro_full'):
+            from local_voice import LocalVoice
+            if self._local is None:
+                self._local = LocalVoice(mode, backend)
+            previous = self._local.provider
+            provider = self._local.render(text, lang, speaker, speed, path)
+            if self._current(epoch) and previous != provider:
+                self._event_fn({'type': 'speech_hardware', 'message': 'Kokoro · ' + provider})
+            return self._current(epoch)
+        if backend != 'gtts':
+            raise ValueError('Motore vocale sconosciuto.')
+        # Keep the text out of process arguments. Only the explicit online engine uses this path.
+        code = ('import sys; from gtts import gTTS; '
+                'gTTS(text=sys.stdin.buffer.read().decode("utf-8"),lang=sys.argv[1],lang_check=False).save(sys.argv[2])')
+        python = [sys.executable, '-I'] if sys.platform == 'win32' else [sys.executable]
+        return self._run([*python, '-c', code, lang, str(path)], epoch, 'generation', 15, text.encode())
 
     def _gen_worker(self):
         while True:
@@ -186,7 +209,7 @@ class TTSEngine:
                 with self._lock:
                     if not self._current(epoch):
                         continue
-                handle, filename = tempfile.mkstemp(prefix='tts_', suffix='.mp3', dir=self.mem_dir)
+                handle, filename = tempfile.mkstemp(prefix='tts_', suffix='.mp3' if self.settings[0] == 'gtts' else '.wav', dir=self.mem_dir)
                 import os
                 os.close(handle)
                 path = Path(filename)
@@ -208,7 +231,9 @@ class TTSEngine:
                 self._text_q.task_done()
 
     def _play_worker(self):
-        commands = {'mpg123': ['mpg123', '-q'],
+        commands = {'pw-play': ['pw-play'], 'paplay': ['paplay'], 'aplay': ['aplay', '-q'],
+                    'mpg123': ['mpg123', '-q'],
+                    'winsound': [sys.executable, '-I', str(Path(__file__).with_name('windows_audio.py'))],
                     'ffplay': ['ffplay', '-nodisp', '-autoexit', '-loglevel', 'quiet'],
                     'cvlc': ['cvlc', '--play-and-exit', '-q']}
         while True:

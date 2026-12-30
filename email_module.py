@@ -35,7 +35,8 @@ IMAP_HOST = "imap.gmail.com"
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 465
 PROMO_LABEL = "JARVIS/Promo"
-STATE_FILE = Path.home() / "jarvis_memory" / "email_state.json"
+from app_config import WINDOWS, data_dir
+STATE_FILE = (data_dir() if WINDOWS else Path.home() / "jarvis_memory") / "email_state.json"
 
 # ── Segnali di filtro ─────────────────────────────────────────────────────────
 _PROMO_SUBJECT = re.compile(

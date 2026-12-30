@@ -19,12 +19,7 @@ class Device:
         config = (w.ROOT / w.SKETCH / 'GloveWiFiConfig.h').read_text()
         def setting(key):
             return re.search(r'\b' + key + r'\[\] = "([^"]+)";', config)[1]
-        if 'KYGLOVE_LOCAL_PASSWORD' in config:
-            local = (w.ROOT/w.SKETCH/'KyGloveLocal.h').read_text()
-            password = re.search(r'#define KYGLOVE_LOCAL_PASSWORD "([^"]+)"',local)[1]
-        else:
-            password = setting('OTA_PASSWORD')
-        credentials = setting('OTA_USER') + ':' + password
+        credentials = setting('OTA_USER') + ':' + setting('OTA_PASSWORD')
         self.auth = 'Basic ' + base64.b64encode(credentials.encode()).decode()
 
     def request(self, path, body=None, headers=None):
@@ -69,7 +64,7 @@ class Device:
         if action == 'restore_base':
             rel = 'firmware_OTA/KYGlove_OTA5_GIROSCOPIO.bin'
             data = (w.ROOT / rel).read_bytes()
-            if w.digest(data) != w.baseline()['sha256'][rel]:
+            if w.digest(data) != 'b0d727d273011b247a11fee7f1d0c90a90193dbbafc183af2193c18ba5f8f373':
                 raise ValueError('Binario stabile alterato.')
             if before['version'] == w.BASE:
                 return {'version':w.BASE,'confirmed':True}

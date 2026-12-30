@@ -301,3 +301,18 @@ output/
 graphify-out/
 kyglove-firmware/
 pubblicazione/
+
+# Local installation and user state
+install-state.json
+config.json
+services.dpapi
+ssh_hosts.json
+auth.json
+credentials.json
+token.json
+*.npy
+*.npz
+bin/whisper-cli
+*.exe
+*.zip
+*.tar.gz

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-persona_module.py -- La personalita di JARVIS
+persona_module.py -- La personalita di Quadria
 ==============================================
-Rende JARVIS fedele al personaggio: tono composto, ironia asciutta,
+Rende Quadria fedele al personaggio: tono composto, ironia asciutta,
 appellativo formale, briefing di sistema all'avvio.
 
 Componenti:
   - get_address(lang)            -> "signore" / "sir" / "monsieur" ...
   - get_greeting(lang, name)     -> saluto in base all'ora del giorno
   - system_briefing(lang)        -> rapporto di stato (CPU, RAM, disco, batteria)
-  - persona_instruction(lang)    -> blocco system-prompt con il carattere JARVIS
-  - ack(lang)                    -> conferme brevi in stile JARVIS
+  - persona_instruction(lang)    -> blocco system-prompt con il carattere Quadria
+  - ack(lang)                    -> conferme brevi in stile Quadria
 
 Regole del modulo:
   - Nessuna emoji.
@@ -120,7 +120,7 @@ def get_greeting(lang: str, hour: int = None) -> str:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Briefing di sistema (stile rapporto di stato JARVIS)
+# Briefing di sistema (stile rapporto di stato Quadria)
 # ══════════════════════════════════════════════════════════════════════════════
 
 def _read_first(path: str) -> str:
@@ -251,7 +251,7 @@ _BRIEFING = {
 
 def system_briefing(lang: str, spoken: bool = False) -> str:
     """
-    Rapporto di stato del sistema in stile JARVIS.
+    Rapporto di stato del sistema in stile Quadria.
     spoken=True -> versione compatta da leggere in TTS (solo l'essenziale).
     """
     lang = _lc(lang)
@@ -299,7 +299,7 @@ def persona_instruction(lang: str) -> str:
     """
     addr = get_address(lang)
     return (
-        f"PERSONA: You are JARVIS, a refined personal AI assistant in the style "
+        f"PERSONA: You are Quadria, a refined personal AI assistant in the style "
         f"of a composed British butler. Address the user as '{addr}' naturally, "
         f"not in every sentence. Speak with calm precision and occasional subtle "
         f"dry wit or light understatement, never at the expense of clarity. "
@@ -325,7 +325,7 @@ _ACKS = {
 
 
 def ack(lang: str) -> str:
-    """Conferma breve in stile JARVIS."""
+    """Conferma breve in stile Quadria."""
     lang = _lc(lang)
     pool = _ACKS.get(lang, _ACKS["en"])
     return random.choice(pool).format(addr=get_address(lang))

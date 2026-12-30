@@ -287,6 +287,11 @@ class LocalOllama:
             raise ProviderFailure('Il server Ollama configurato non è locale; non lo posso avviare da questo PC.')
         host.require_admin()
         binary = shutil.which('ollama')
+        if os.name == 'nt' and not binary and os.environ.get('LOCALAPPDATA'):
+            from pathlib import Path
+            candidate = Path(os.environ['LOCALAPPDATA']) / 'Programs' / 'Ollama' / 'ollama.exe'
+            if candidate.is_file():
+                binary = str(candidate)
         if not binary:
             raise ProviderFailure('Ollama non è installato. Installa un modello locale prima di usarlo come fallback.')
         if self.process is None or self.process.poll() is not None:
@@ -299,7 +304,8 @@ class LocalOllama:
             fd = os.open(directory / 'ollama-service.log', os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
             try:
                 self.process = subprocess.Popen([binary, 'serve'], stdin=subprocess.DEVNULL, stdout=fd,
-                                                stderr=subprocess.STDOUT, env=environment, start_new_session=True)
+                                                stderr=subprocess.STDOUT, env=environment, start_new_session=os.name != 'nt',
+                                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             finally:
                 os.close(fd)
             host.events.put({'type': 'local_service', 'message': 'Avvio del servizio Ollama locale…'})

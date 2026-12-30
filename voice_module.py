@@ -3,8 +3,8 @@
 JARVIS — Voice Module v8.1
 Contiene tutto il sistema vocale:
   - Scansione e selezione microfono
-  - STT con faster-whisper (parecord + sounddevice)
-  - TTS con gTTS (pipeline a 2 stadi: genera + riproduce in anticipo)
+  - STT con whisper.cpp / faster-whisper (parecord + sounddevice)
+  - TTS con Kokoro o gTTS (pipeline a 2 stadi: genera + riproduce in anticipo)
   - Wake word / Sleep word (fuzzy matching multi-lingua)
   - Speaker Verification con resemblyzer (profili multipli)
   - ask_modal(): interfaccia modale per conferme vocali e testuali
@@ -26,6 +26,12 @@ import threading
 import time
 from pathlib import Path
 from typing import Optional, Callable
+
+if os.name == "nt":
+    from app_config import data_dir
+    _VOICE_HOME = data_dir()
+else:
+    _VOICE_HOME = Path.home() / "jarvis_memory"
 
 # ── Auto-install dipendenze opzionali ─────────────────────────────────────────
 def _ensure_pkg(pip_name: str, import_name: str = None) -> bool:
@@ -126,7 +132,7 @@ def _load_sepformer():
             _sepformer_model = SepformerSeparation.from_hparams(
                 source="speechbrain/sepformer-wham16k-enhancement",
                 run_opts={"device": device},
-                savedir=str(Path.home() / "jarvis_memory" / "sepformer_cache"),
+                savedir=str(_VOICE_HOME / "sepformer_cache"),
             )
             print(f"ok SepFormer caricato su {device.upper()}", flush=True)
             return _sepformer_model
@@ -137,7 +143,7 @@ def _load_sepformer():
                     _sepformer_model = SepformerSeparation.from_hparams(
                         source="speechbrain/sepformer-wham16k-enhancement",
                         run_opts={"device": "cpu"},
-                        savedir=str(Path.home() / "jarvis_memory" / "sepformer_cache"),
+                        savedir=str(_VOICE_HOME / "sepformer_cache"),
                     )
                     print("ok SepFormer caricato su CPU (ROCm fallback)", flush=True)
                     return _sepformer_model
@@ -149,8 +155,8 @@ def _load_sepformer():
 
 # ── Costanti ──────────────────────────────────────────────────────────────────
 SAMPLE_RATE       = 16000
-PROFILES_DIR      = Path.home() / "jarvis_memory" / "voice_profiles"
-SPEAKER_PROFILE   = Path.home() / "jarvis_memory" / "speaker_profile.npy"  # legacy
+PROFILES_DIR      = _VOICE_HOME / "voice_profiles"
+SPEAKER_PROFILE   = _VOICE_HOME / "speaker_profile.npy"  # legacy
 SPEAKER_THRESHOLD = 0.70          # soglia Resemblyzer (fallback)
 SPEAKER_THRESHOLD_ECAPA = 0.55    # soglia ECAPA — i punteggi sono distribuiti
                                   # diversamente: con ECAPA "io" sta tipicamente
@@ -183,26 +189,27 @@ def _mic_sort(m: dict) -> int:
 def scan_microphones() -> list:
     """Rileva microfoni disponibili via pactl e sounddevice."""
     mics = []
-    try:
-        out = subprocess.check_output(['pactl', '--format=json', 'list', 'sources'], text=True,
-                                      stderr=subprocess.DEVNULL, timeout=5)
-        for source in json.loads(out):
-            props = source.get('properties', {})
-            name = source.get('name', '')
-            if props.get('device.class') == 'monitor' or name.endswith('.monitor'):
-                continue
-            card = props.get('api.alsa.pcm.card')
-            device = props.get('api.alsa.pcm.device')
-            if card is None:
-                card = props.get('alsa.card')
-            if device is None:
-                device = props.get('alsa.device')
-            identity = f'alsa:{card}:{device}' if card is not None and device is not None else None
-            mics.append({'source': 'pactl', 'pa_name': name, 'name': name, 'index': None,
-                         'description': source.get('description', name), 'physical_id': identity,
-                         'physical': props.get('device.api') in {'alsa', 'bluez5', 'bluez'} or name.startswith(('alsa_input.', 'bluez_input.'))})
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
+    if os.name != 'nt':
+        try:
+            out = subprocess.check_output(['pactl', '--format=json', 'list', 'sources'], text=True,
+                                          stderr=subprocess.DEVNULL, timeout=5)
+            for source in json.loads(out):
+                props = source.get('properties', {})
+                name = source.get('name', '')
+                if props.get('device.class') == 'monitor' or name.endswith('.monitor'):
+                    continue
+                card = props.get('api.alsa.pcm.card')
+                device = props.get('api.alsa.pcm.device')
+                if card is None:
+                    card = props.get('alsa.card')
+                if device is None:
+                    device = props.get('alsa.device')
+                identity = f'alsa:{card}:{device}' if card is not None and device is not None else None
+                mics.append({'source': 'pactl', 'pa_name': name, 'name': name, 'index': None,
+                             'description': source.get('description', name), 'physical_id': identity,
+                             'physical': props.get('device.api') in {'alsa', 'bluez5', 'bluez'} or name.startswith(('alsa_input.', 'bluez_input.'))})
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
 
     if SD_OK:
         try:
@@ -459,8 +466,10 @@ def _unmute_mic(pa_name: str = None):
         pass
 
 def find_tts_player() -> Optional[str]:
+    if os.name == 'nt':
+        return 'winsound'
     for p in ("mpg123", "ffplay", "aplay", "cvlc"):
-        if subprocess.run(["which", p], capture_output=True).returncode == 0:
+        if shutil.which(p):
             return p
     return None
 
@@ -477,7 +486,7 @@ from speech_output import TTSEngine
 class SpeakerVerifier:
     """
     Gestisce profili vocali multipli (nome × lingua).
-    File: ~/jarvis_memory/voice_profiles/radostin_it.npy
+    File: ~/jarvis_memory/voice_profiles/example_it.npy
     Migra automaticamente il vecchio speaker_profile.npy → owner_it.
     """
 
@@ -494,7 +503,7 @@ class SpeakerVerifier:
             try:
                 self._encoder = _ECAPAClassifier.from_hparams(
                     source="speechbrain/spkrec-ecapa-voxceleb",
-                    savedir=str(Path.home() / "jarvis_memory" / "ecapa_cache"),
+                    savedir=str(_VOICE_HOME / "ecapa_cache"),
                     run_opts={"device": "cpu"},
                 )
                 self._backend = "ecapa"
@@ -784,18 +793,20 @@ class SpeakerVerifier:
 # Voice Input — STT
 # ══════════════════════════════════════════════════════════════════════════════
 
-_SEPFORMER_SOCK = Path.home() / "jarvis_memory" / "sepformer.sock"
+_SEPFORMER_SOCK = _VOICE_HOME / "sepformer.sock"
 
 def _sepformer_available() -> bool:
     return _SEPFORMER_SOCK.exists()
 
 class VoiceInput:
-    # Modello Whisper configurabile via .env.
-    #   PC (potente):  WHISPER_MODEL=medium  (default — più preciso)
-    #   Pi (leggero):  WHISPER_MODEL=base    (o tiny — più veloce, meno preciso)
-    WHISPER_MODEL_SIZE = os.environ.get("WHISPER_MODEL", "medium").strip()
+    # Impostazioni Voce, con valore iniziale da WHISPER_MODEL.
 
-    def __init__(self, mic: dict):
+    def __init__(self, mic: dict, cfg=None, event_fn=None):
+        from speech_models import beam, model_name
+        self._options = {k: (cfg or {}).get(k) for k in ('whisper_model', 'speech_beam', 'speech_device')}
+        self.WHISPER_MODEL_SIZE = model_name(self._options)
+        self._beam_size = beam(self._options)
+        self._event_fn = event_fn or (lambda event: None)
         self.mic           = mic
         self._model        = None
         self._model_lock   = threading.Lock()
@@ -839,10 +850,11 @@ class VoiceInput:
 
     def _load_whisper(self):
         try:
-            m = WhisperModel(
-                self.WHISPER_MODEL_SIZE, device="cpu", compute_type="int8",
-                cpu_threads=min(4, os.cpu_count() or 4), num_workers=1,
-            )
+            from speech_input import Recognizer
+            m = Recognizer(self._options, self._stop_event, WhisperModel,
+                           lambda message: self._event_fn({'type': 'speech_hardware', 'message': message}))
+            if self._stop_event.is_set():
+                return
             with self._model_lock:
                 self._model = m
             print("ok Whisper pronto")
@@ -859,7 +871,7 @@ class VoiceInput:
             try:
                 from utils_module import _log_software_error
                 _log_software_error(
-                    Path.home() / "jarvis_memory" / "logs",
+                    _VOICE_HOME / "logs",
                     context="VoiceInput._load_whisper",
                     exc=e,
                     msg=f"Modello '{self.WHISPER_MODEL_SIZE}' non caricato"
@@ -1106,8 +1118,7 @@ class VoiceInput:
                                     1, timeout, silence_sec)
 
         # ── 1. pw-record (PipeWire nativo) ────────────────────────────────────
-        has_pwrec = subprocess.run(["which", "pw-record"],
-                                   capture_output=True).returncode == 0
+        has_pwrec = os.name != 'nt' and shutil.which("pw-record")
         if has_pwrec:
             try:
                 audio = self._pipewire_capture(timeout, silence_sec=silence_sec)
@@ -1117,8 +1128,7 @@ class VoiceInput:
                 print(f"\n⚠️  pw-record: {e}", flush=True)
 
         # ── 2. parecord (PulseAudio) ──────────────────────────────────────────
-        has_parecord = subprocess.run(["which", "parecord"],
-                                      capture_output=True).returncode == 0
+        has_parecord = os.name != 'nt' and shutil.which("parecord")
         pa_name = self.mic.get("pa_name")
         if has_parecord and pa_name:
             result = self._parecord_capture(pa_name, duration=timeout)
@@ -1157,7 +1167,7 @@ class VoiceInput:
     # ── Trascrizione ──────────────────────────────────────────────────────────
 
     def _transcribe(self, audio: "np.ndarray",
-                    model=None, lang: str = "it") -> Optional[str]:
+                    model=None, lang: str = "it", *, hotwords="") -> Optional[str]:
         if model is None:
             with self._model_lock:
                 model = self._model
@@ -1166,8 +1176,15 @@ class VoiceInput:
         try:
             if audio.ndim > 1:
                 audio = audio[:, 0]
+            options = {}
+            if hotwords:
+                # Older optional faster-whisper builds do not accept hints.
+                from inspect import signature
+                if 'hotwords' in signature(model.transcribe).parameters:
+                    options['hotwords'] = hotwords
             segs, _ = model.transcribe(
-                audio, language=lang, beam_size=1, vad_filter=True,
+                audio, language=lang, beam_size=self._beam_size, vad_filter=True,
+                **options,
                 vad_parameters=dict(
                     min_silence_duration_ms=400,
                     speech_pad_ms=200,
@@ -1326,7 +1343,7 @@ class VoiceModule:
     """
 
     def __init__(self, mic: dict, lang: str = "it",
-                 mem_dir: Path = Path.home() / "jarvis_memory"):
+                 mem_dir: Path = _VOICE_HOME):
         self.lang         = lang
         self._sleeping    = True
         self._session     = False
@@ -1423,13 +1440,13 @@ class VoiceModule:
         lang = lang or self.lang
 
         if name is None:
-            name = _ask("   Nome utente (es. radostin): ").strip().lower()
+            name = _ask("   Nome utente (es. alex): ").strip().lower()
             if not name:
                 print("❌ Nome non valido")
                 return False
 
         print(f"\n🎙️  Registrazione profilo '{name}' [{lang}] — {n_samples} campioni")
-        print("   Parla NATURALE, col tono che useresti con JARVIS (non scandire).")
+        print("   Parla NATURALE, col tono che useresti con Quadria (non scandire).")
         print("   Frasi diverse ogni volta vanno benissimo.")
 
         clips = []
@@ -1558,7 +1575,7 @@ class VoiceModule:
 
 if __name__ == "__main__":
     print("=" * 50)
-    print("🎙️  JARVIS Voice Module v8.1")
+    print("🎙️  Quadria Voice Module v8.1")
     print("=" * 50)
 
     mic = choose_microphone()
@@ -1572,7 +1589,7 @@ if __name__ == "__main__":
         sys.exit(0)
 
     print(vm.status())
-    print("\nDì 'Jarvis' per attivare | 'Jarvis dormi' per sleep | Ctrl+C per uscire\n")
+    print("\nDì 'Quadria' per attivare | 'Quadria dormi' per sleep | Ctrl+C per uscire\n")
 
     try:
         while True:

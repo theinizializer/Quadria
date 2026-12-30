@@ -63,7 +63,7 @@ def commit(settings,values,secrets):
     """Restore files and in-memory/environment values if an atomic write fails."""
     from app_config import atomic_write
     previous_values=deepcopy(settings.values);previous_secrets=dict(settings.secrets)
-    paths=(settings.path,settings.directory/'.env')
+    paths=(settings.path,settings.secret_path)
     files={p:p.read_text(encoding='utf-8') if p.exists() else None for p in paths}
     changed=set(previous_secrets)|set(secrets)
     old_environment={name:os.environ.get(name) for name in changed}

@@ -1,5 +1,7 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
-faster-whisper
+faster-whisper>=1.2.1,<2
+kokoro-onnx==0.7.0
+onnxruntime>=1.32,<2
 sounddevice
 soundfile
 numpy
