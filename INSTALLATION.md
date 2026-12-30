@@ -21,7 +21,7 @@ sudo pacman -S --needed git curl python tk base-devel cairo pkgconf
 Clone into a permanent directory owned by your account. The application shortcut points to that directory.
 
 ```sh
-git clone https://github.com/theinizializer/Jarvis.git Quadria
+git clone https://github.com/theinizializer/Quadria.git
 cd Quadria
 ./install.sh --dry-run
 ./install.sh --desktop-effects
@@ -48,7 +48,7 @@ Combine the features you want in **one invocation**, for example `./install.sh -
 Use Python 3.12 x64 with Tk and the Python launcher. Open PowerShell in a writable folder. These commands create a virtual environment and use its interpreter directly.
 
 ```powershell
-git clone https://github.com/theinizializer/Jarvis.git Quadria
+git clone https://github.com/theinizializer/Quadria.git
 Set-Location Quadria
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-windows.txt

@@ -11,7 +11,7 @@
 
 ## Jarvis Desktop 10.10 · Linux
 
-The [archived desktop version](https://github.com/theinizializer/Jarvis/tree/jarvis-v10) introduced a per-user installer, multi-provider chat and KyGlove integration. [Version 9](https://github.com/theinizializer/Jarvis/tree/old-v9) is also available.
+The [archived desktop version](https://github.com/theinizializer/Quadria/tree/jarvis-v10) introduced a per-user installer, multi-provider chat and KyGlove integration. [Version 9](https://github.com/theinizializer/Quadria/tree/old-v9) is also available.
 
 ## [6.0.0] — 2025-04-02
 

@@ -2,7 +2,7 @@
 
 **Chat, voice and desktop tools for Linux and Windows x64.** Quadria 10.10 can run a conversation through a local Ollama model or a provider you choose. Ask it to find a file, explain a project or prepare a change, then review the proposed action in the Guardian.
 
-[Download the 21-second MP4](https://github.com/theinizializer/Jarvis/raw/refs/heads/main/docs/media/quadria.mp4) · [Installation](INSTALLATION.md) · [Voice and privacy](INSTALLATION.md#voice-and-privacy) · [Previous Jarvis desktop](https://github.com/theinizializer/Jarvis/tree/jarvis-v10)
+[Download the 21-second MP4](https://github.com/theinizializer/Quadria/raw/refs/heads/main/docs/media/quadria.mp4) · [Installation](INSTALLATION.md) · [Voice and privacy](INSTALLATION.md#voice-and-privacy) · [Previous Jarvis desktop](https://github.com/theinizializer/Quadria/tree/jarvis-v10)
 
 [![Animated tour of the Quadria chat, voice standby and appearance controls](docs/media/preview.webp)](docs/media/home.png)
 
@@ -15,7 +15,7 @@ The [silent demo](docs/media/quadria.mp4) moves from a sample chat to voice mode
 Start with Git, Python 3.11 or later with Tk, SQLite and `venv`, and a graphical session. For the animated interface, see the [desktop dependencies](INSTALLATION.md#linux-desktop).
 
 ```sh
-git clone https://github.com/theinizializer/Jarvis.git Quadria
+git clone https://github.com/theinizializer/Quadria.git
 cd Quadria
 ./install.sh --dry-run
 ./install.sh
@@ -65,10 +65,10 @@ Conversation history is stored locally. A remote model receives the conversation
 
 ## Coming from Jarvis
 
-Quadria is the current application on `main`. The repository URL, the `jarvis` launcher alias and the existing profile directories are retained for upgrades. Run the new installer once to validate an existing administrator. Keep a private backup of your configuration and data before upgrading.
+Quadria is the current application on `main`. If you cloned Jarvis over HTTPS, run `git remote set-url origin https://github.com/theinizializer/Quadria.git` inside your existing checkout. The `jarvis` launcher alias and your existing profile directories still work. Run the new installer once to validate an existing administrator. Keep a private backup of your configuration and data before upgrading.
 
-- [Jarvis desktop before Quadria](https://github.com/theinizializer/Jarvis/tree/jarvis-v10)
-- [Jarvis v9](https://github.com/theinizializer/Jarvis/tree/old-v9)
+- [Jarvis desktop before Quadria](https://github.com/theinizializer/Quadria/tree/jarvis-v10)
+- [Jarvis v9](https://github.com/theinizializer/Quadria/tree/old-v9)
 - [Change history](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md)
 
 ## License
